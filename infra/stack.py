@@ -5,6 +5,8 @@ from aws_cdk import aws_dynamodb as dynamodb
 from cdk_nag import NagSuppressions
 from constructs import Construct
 
+from infra.web import Web
+
 
 class WeatherStack(Stack):
     def __init__(self, scope: Construct, construct_id: str, **kwargs) -> None:
@@ -38,3 +40,5 @@ class WeatherStack(Stack):
             ],
         )
         CfnOutput(self, "TableName", value=self.table.table_name)
+
+        Web(self, "Web")  # private S3 + CloudFront site (infra/web.py, docs/hosting.md)

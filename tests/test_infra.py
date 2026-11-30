@@ -4,18 +4,22 @@ import json
 from pathlib import Path
 
 import aws_cdk as cdk
+import pytest
 from aws_cdk.assertions import Annotations, Match, Template
 from cdk_nag import AwsSolutionsChecks
 
 from infra.stack import WeatherStack
 from infra.tags import REQUIRED_TAGS, apply_tags
+from infra.web import content_security_policy
 
 # The same feature flags as a real synth, so tests render the template the way a deploy does.
 CDK_CONTEXT = {k: v for k, v in json.loads(Path("cdk.json").read_text())["context"].items() if k.startswith("@")}
+# A stand-in site so tests and `make synth` don't need a frontend build (a deploy uses frontend/dist).
+CDK_CONTEXT["siteDir"] = "tests/fixtures/site"
 
 
-def _build() -> tuple[WeatherStack, Template]:
-    app = cdk.App(context=CDK_CONTEXT)
+def _build(**context: str) -> tuple[WeatherStack, Template]:
+    app = cdk.App(context={**CDK_CONTEXT, **context})
     stack = WeatherStack(app, "Weather", env=cdk.Environment(account="123456789012", region="us-east-2"))
     apply_tags(app)
     cdk.Aspects.of(app).add(AwsSolutionsChecks())
@@ -56,7 +60,8 @@ def test_provisioned_capacity_fits_the_always_free_allowance() -> None:
 def _tags(raw: object) -> dict[str, str] | None:
     """A resource's Tags as a dict, whether CloudFormation takes a list of Key/Value pairs or a map; None if it has no Tags."""
     if isinstance(raw, list):
-        return {t["Key"]: t["Value"] for t in raw}
+        # CDK adds its own bookkeeping tags (aws-cdk:...) to buckets that a BucketDeployment owns.
+        return {t["Key"]: t["Value"] for t in raw if not t["Key"].startswith("aws-cdk:")}
     if isinstance(raw, dict):
         return dict(raw)
     return None
@@ -72,3 +77,188 @@ def test_every_taggable_resource_has_the_required_tags() -> None:
         tagged += 1
         assert tags == REQUIRED_TAGS, f"{logical_id} is missing required tags: {REQUIRED_TAGS.items() - tags.items()}"
     assert tagged >= 1, "no tagged resources found: the tag check would pass vacuously"
+
+
+# ---- hosting
+
+
+def _distribution_config(template: Template) -> dict:
+    (dist,) = template.find_resources("AWS::CloudFront::Distribution").values()
+    return dist["Properties"]["DistributionConfig"]
+
+
+def _headers_policies(template: Template) -> dict[str, dict]:
+    return {
+        lid: r["Properties"]["ResponseHeadersPolicyConfig"]
+        for lid, r in template.find_resources("AWS::CloudFront::ResponseHeadersPolicy").items()
+    }
+
+
+def _csp(config: dict) -> dict[str, list[str]]:
+    value = config["SecurityHeadersConfig"]["ContentSecurityPolicy"]["ContentSecurityPolicy"]
+    return {d.split()[0]: d.split()[1:] for d in value.split("; ")}
+
+
+def test_site_bucket_is_private_encrypted_and_ssl_only() -> None:
+    _, template = _build()
+    template.has_resource_properties(
+        "AWS::S3::Bucket",
+        {
+            "PublicAccessBlockConfiguration": {
+                "BlockPublicAcls": True,
+                "BlockPublicPolicy": True,
+                "IgnorePublicAcls": True,
+                "RestrictPublicBuckets": True,
+            },
+            "BucketEncryption": {
+                "ServerSideEncryptionConfiguration": [{"ServerSideEncryptionByDefault": {"SSEAlgorithm": "AES256"}}]
+            },
+            "VersioningConfiguration": Match.absent(),
+            "LoggingConfiguration": Match.absent(),
+            "LifecycleConfiguration": {
+                "Rules": [{"Status": "Enabled", "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 1}}]
+            },
+        },
+    )
+    # enforce_ssl: a bucket policy denying requests that are not over TLS.
+    template.has_resource_properties(
+        "AWS::S3::BucketPolicy",
+        {
+            "PolicyDocument": {
+                "Statement": Match.array_with(
+                    [Match.object_like({"Effect": "Deny", "Condition": {"Bool": {"aws:SecureTransport": "false"}}})]
+                )
+            }
+        },
+    )
+
+
+def test_bucket_is_reachable_only_through_cloudfront_oac() -> None:
+    _, template = _build()
+    template.resource_count_is("AWS::CloudFront::OriginAccessControl", 1)
+    template.has_resource_properties(
+        "AWS::CloudFront::OriginAccessControl",
+        {"OriginAccessControlConfig": Match.object_like({"OriginAccessControlOriginType": "s3", "SigningBehavior": "always"})},
+    )
+    (origin,) = _distribution_config(template)["Origins"]
+    assert origin["S3OriginConfig"]["OriginAccessIdentity"] == ""
+    assert "OriginAccessControlId" in origin
+    statements = [
+        s
+        for r in template.find_resources("AWS::S3::BucketPolicy").values()
+        for s in r["Properties"]["PolicyDocument"]["Statement"]
+    ]
+    allows = [s for s in statements if s["Effect"] == "Allow"]
+    cloudfront_allows = [s for s in allows if s["Principal"].get("Service") == "cloudfront.amazonaws.com"]
+    assert cloudfront_allows
+    assert all("AWS:SourceArn" in s["Condition"]["StringEquals"] for s in cloudfront_allows)  # this distribution only
+    assert not any(s["Principal"] == "*" for s in allows)
+
+
+def test_distribution_is_https_only_on_the_default_domain_and_costs_nothing_extra() -> None:
+    _, template = _build()
+    config = _distribution_config(template)
+    assert config["DefaultCacheBehavior"]["ViewerProtocolPolicy"] == "redirect-to-https"
+    assert config["DefaultCacheBehavior"]["AllowedMethods"] == ["GET", "HEAD"]
+    # TLS 1.2 minimum is only settable with a custom domain and certificate; the default domain has no such option.
+    assert "ViewerCertificate" not in config  # CloudFormation then uses the default *.cloudfront.net certificate
+    assert config["DefaultRootObject"] == "index.html"
+    assert "CustomErrorResponses" not in config  # hash routing: no 404-to-index.html rewrite
+    assert config["PriceClass"] == "PriceClass_100"
+    for absent in ("Aliases", "Logging", "WebACLId"):
+        assert absent not in config
+    for kind in (
+        "AWS::WAFv2::WebACL",
+        "AWS::CloudFront::RealtimeLogConfig",
+        "AWS::CloudFront::Function",
+        "AWS::Route53::HostedZone",
+        "AWS::CertificateManager::Certificate",
+        "AWS::KMS::Key",
+        "AWS::CloudWatch::Alarm",  # the alert poller's alarm is the project's only one
+        "AWS::Budgets::Budget",
+    ):
+        template.resource_count_is(kind, 0)
+
+
+def test_content_security_policy_and_security_headers() -> None:
+    _, template = _build()
+    policies = _headers_policies(template)
+    assert len(policies) == 2
+    for config in policies.values():
+        csp = _csp(config)
+        assert csp["default-src"] == ["'self'"]
+        assert csp["script-src"] == ["'self'"]
+        assert csp["style-src"] == ["'self'"]
+        assert csp["font-src"] == ["'self'"]
+        assert csp["img-src"] == ["'self'", "data:"]
+        assert csp["connect-src"][0] == "'self'"
+        assert sorted(csp["connect-src"][1:]) == [
+            "https://api.open-meteo.com",
+            "https://api.zippopotam.us",
+            "https://geocoding-api.open-meteo.com",
+        ]
+        assert csp["frame-ancestors"] == ["'none'"]
+        assert csp["base-uri"] == ["'self'"]
+        assert csp["form-action"] == ["'self'"]
+        assert csp["object-src"] == ["'none'"]
+        assert "unsafe" not in str(csp)
+        sec = config["SecurityHeadersConfig"]
+        assert sec["StrictTransportSecurity"]["AccessControlMaxAgeSec"] >= 31536000
+        assert sec["ContentTypeOptions"] == {"Override": True}
+        assert sec["FrameOptions"]["FrameOption"] == "DENY"
+        assert sec["ReferrerPolicy"]["ReferrerPolicy"] == "strict-origin-when-cross-origin"
+        custom = {h["Header"]: h["Value"] for h in config["CustomHeadersConfig"]["Items"]}
+        assert "geolocation=(self)" in custom["Permissions-Policy"]
+        assert "camera=()" in custom["Permissions-Policy"]
+
+
+def test_api_origin_context_extends_connect_src_and_rejects_injection() -> None:
+    origin = "https://abc123.lambda-url.us-east-2.on.aws"
+    _, template = _build(apiOrigin=origin)
+    for config in _headers_policies(template).values():
+        assert origin in _csp(config)["connect-src"]
+    for bad in ("https://evil.example; script-src *", "http://insecure.example", "https://a.example/path"):
+        with pytest.raises(ValueError, match="apiOrigin"):
+            content_security_policy(bad)
+
+
+def test_cache_behaviors() -> None:
+    _, template = _build()
+    config = _distribution_config(template)
+    resources = template.to_json()["Resources"]
+
+    def cache_control(behavior: dict) -> str:
+        policy = resources[behavior["ResponseHeadersPolicyId"]["Ref"]]["Properties"]["ResponseHeadersPolicyConfig"]
+        return next(h["Value"] for h in policy["CustomHeadersConfig"]["Items"] if h["Header"] == "Cache-Control")
+
+    assert cache_control(config["DefaultCacheBehavior"]) == "no-cache"  # index.html, manifest, sw.js, icons
+    (assets,) = config["CacheBehaviors"]
+    assert assets["PathPattern"] == "/assets/*"
+    assert cache_control(assets) == "public, max-age=31536000, immutable"
+
+
+def test_site_outputs_and_deploy_invalidates_everything() -> None:
+    _, template = _build()
+    outputs = template.to_json()["Outputs"]
+    assert {"SiteUrl", "SiteOrigin"} <= outputs.keys()
+    origin_parts = outputs["SiteOrigin"]["Value"]["Fn::Join"][1]
+    assert origin_parts[0] == "https://"
+    assert len(origin_parts) == 2  # https:// + the domain: no trailing slash
+    template.has_resource_properties("Custom::CDKBucketDeployment", {"DistributionPaths": ["/*"], "Prune": True})
+
+
+def test_deploy_helper_is_small_and_its_logs_are_short_lived() -> None:
+    _, template = _build()
+    template.has_resource_properties("AWS::Logs::LogGroup", {"RetentionInDays": 7})
+    for r in template.find_resources("AWS::Lambda::Function").values():
+        assert r["Properties"]["MemorySize"] <= 128
+
+
+def test_site_resources_carry_the_required_tags() -> None:
+    """The bucket, distribution, deployment Lambda and its log group are each tagged, not just 'something is'."""
+    _, template = _build()
+    for kind in ("AWS::S3::Bucket", "AWS::CloudFront::Distribution", "AWS::Lambda::Function", "AWS::Logs::LogGroup"):
+        resources = template.find_resources(kind)
+        assert resources, kind
+        for logical_id, resource in resources.items():
+            assert _tags(resource["Properties"].get("Tags")) == REQUIRED_TAGS, f"{kind} {logical_id} is not tagged"

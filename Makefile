@@ -40,7 +40,7 @@ lock:               ## Regenerate the hashed lockfiles from the .in files
 		--strip-extras --no-emit-index-url --output-file=$$d.txt $$d.in; done
 
 synth:              ## Synthesize CloudFormation and run cdk-nag security checks
-	. .venv/bin/activate && $(CDK) synth --quiet
+	. .venv/bin/activate && $(CDK) synth --quiet -c siteDir=tests/fixtures/site
 
 diff:
 	. .venv/bin/activate && $(CDK) diff
