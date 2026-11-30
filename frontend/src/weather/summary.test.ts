@@ -94,6 +94,24 @@ describe('tonightTip', () => {
   });
 });
 
+describe('unknown values', () => {
+  it('shows nulls instead of zeros in the tiles', () => {
+    const blank = hours(rep('dry', 50, 24)).map((h) => ({ ...h, pop: null, rain: null, snow: null, gust: null, dew: null }));
+    const t = tiles({ ...current, wind: null, gust: null, dir: null, humidity: null }, blank);
+    expect(t).toMatchObject({ windNow: null, windDir: '', gust: null, rainIn: null, rainChance: null, snowIn: null, humidity: null, dew: null });
+    expect(t.snowWhen).toBe('None expected');
+  });
+  it('still sums what is known', () => {
+    const some = hours(rep('dry', 50, 24)).map((h, i) => ({ ...h, rain: i === 0 ? 0.3 : null, pop: i === 1 ? 40 : null }));
+    expect(tiles(current, some)).toMatchObject({ rainIn: 0.3, rainChance: 40 });
+  });
+  it('builds headline and tip without measurements', () => {
+    const blank = hours(rep('dry', 60, 24)).map((h) => ({ ...h, pop: null, rain: null, snow: null, gust: null }));
+    expect(headline({ ...current, code: 3, gust: null }, blank)).toBe('Cloudy, but dry');
+    expect(tonightTip(blank).text).toContain('quiet night');
+  });
+});
+
 describe('chips and tiles', () => {
   const rainThenSnow = hours([...rep('rain', 34, 4), ...rep('snow', 30, 6), ...rep('dry', 30, 14)]);
   it('describes each phase once', () => {

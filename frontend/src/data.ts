@@ -8,7 +8,7 @@ function demoOn(): boolean {
   return import.meta.env.DEV && new URLSearchParams(window.location.search).has('mock');
 }
 
-export const cityStore = createCityStore(import.meta.env.DEV && demoOn() ? null : browserStorage());
+export const cityStore = createCityStore(import.meta.env.DEV && demoOn() ? null : browserStorage(), window);
 
 export async function seedDemo(): Promise<void> {
   if (import.meta.env.DEV && demoOn()) {

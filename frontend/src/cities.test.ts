@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { cityId, cityLabel, createCityStore, MAX_CITIES, type Store } from './cities';
+import { cityId, cityLabel, createCityStore, MAX_CITIES, type Store, type StorageEvents } from './cities';
 
 function memoryStorage(initial?: string): Store & { data: Map<string, string> } {
   const data = new Map<string, string>(initial ? [['weather.cities.v1', initial]] : []);
@@ -129,6 +129,71 @@ describe('persistence', () => {
     expect(s.get().cities).toHaveLength(1);
     const none = createCityStore(null);
     expect(none.add(raleigh)).toBe('added');
+  });
+});
+
+describe('My location', () => {
+  it('keeps one entry and moves it on a repeat', () => {
+    const s = createCityStore(null);
+    s.add(raleigh);
+    expect(s.setMyLocation(39.7392, -104.9903)).toBe('added');
+    expect(s.setMyLocation(47.6062, -122.3321)).toBe('added');
+    const mine = s.get().cities.filter((c) => c.name === 'My location');
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ state: '', lat: 47.6062, lon: -122.3321, id: cityId(47.6062, -122.3321) });
+    expect(s.get().cities).toHaveLength(2);
+  });
+  it('keeps it selected when it moves, and refuses to collide with a saved city', () => {
+    const s = createCityStore(null);
+    s.add(raleigh);
+    s.setMyLocation(39.7392, -104.9903);
+    s.select(cityId(39.7392, -104.9903));
+    s.setMyLocation(47.6062, -122.3321);
+    expect(s.selected()?.name).toBe('My location');
+    expect(s.setMyLocation(raleigh.lat, raleigh.lon)).toBe('duplicate');
+    expect(s.get().cities.filter((c) => c.name === 'My location')).toHaveLength(1);
+  });
+  it('respects the cap and rejects non-US points', () => {
+    const s = createCityStore(null);
+    for (let i = 0; i < MAX_CITIES; i++) s.add({ name: `C${i}`, state: 'TX', lat: 30 + i, lon: -97 });
+    expect(s.setMyLocation(39.7, -105)).toBe('full');
+    const t = createCityStore(null);
+    expect(t.setMyLocation(43.65, -79.38)).toBe('invalid');
+  });
+});
+
+describe('two tabs', () => {
+  it('merges changes made by another tab instead of overwriting them', () => {
+    const storage = memoryStorage();
+    const a = createCityStore(storage);
+    const b = createCityStore(storage);
+    a.add(raleigh);
+    b.add(denver); // b has not seen Raleigh yet
+    expect(b.get().cities.map((c) => c.name)).toEqual(['Raleigh', 'Denver']);
+    a.add({ name: 'Miami', state: 'FL', lat: 25.76, lon: -80.19 });
+    expect(createCityStore(storage).get().cities.map((c) => c.name)).toEqual(['Raleigh', 'Denver', 'Miami']);
+  });
+  it('reloads on the storage event and tells subscribers', () => {
+    const storage = memoryStorage();
+    let fire: () => void = () => undefined;
+    const events: StorageEvents = { addEventListener: (_t, fn) => void (fire = fn) };
+    const a = createCityStore(storage, events);
+    const seen = vi.fn();
+    a.subscribe(seen);
+    createCityStore(storage).add(raleigh); // another tab
+    expect(a.get().cities).toEqual([]);
+    fire();
+    expect(a.get().cities.map((c) => c.name)).toEqual(['Raleigh']);
+    expect(seen).toHaveBeenCalledOnce();
+  });
+  it('keeps its in-memory state when a re-read fails', () => {
+    let fail = false;
+    const base = memoryStorage();
+    const s = createCityStore({ getItem: (k) => { if (fail) throw new Error('blocked'); return base.getItem(k); }, setItem: base.setItem });
+    s.add(raleigh);
+    fail = true;
+    expect(s.add(denver)).toBe('added');
+    expect(s.get().cities).toHaveLength(2);
   });
 });
 

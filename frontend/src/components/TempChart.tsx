@@ -12,7 +12,7 @@ const HOURS = 24;
 /** One precipitation bar per this many hours. */
 const GROUP = 3;
 
-function value(h: Hour, m: Metric): number {
+function value(h: Hour, m: Metric): number | null {
   return m === 'temp' ? h.temp : m === 'pop' ? h.pop : h.wind;
 }
 
@@ -24,7 +24,12 @@ function label(v: number, m: Metric): string {
 export function TempChart({ hours, metric }: { hours: Hour[]; metric: Metric }) {
   const win = hours.slice(0, HOURS);
   if (win.length < 2) return null;
-  const vals = win.map((h) => value(h, metric));
+  const raw = win.map((h) => value(h, metric));
+  const firstKnown = raw.find((v): v is number => v !== null);
+  if (firstKnown === undefined) return <p class="muted center">No data for this view.</p>;
+  // Unknown points hold the previous known value so the curve stays continuous.
+  let last = firstKnown;
+  const vals = raw.map((v) => (last = v ?? last));
   const lo = Math.min(...vals);
   const hi = Math.max(...vals);
   const span = hi - lo || 1;
@@ -54,7 +59,7 @@ export function TempChart({ hours, metric }: { hours: Hour[]; metric: Metric }) 
         if (i % GROUP !== 0) return null;
         const group = win.slice(i, i + GROUP);
         const wet = group.map(hourWet).find((w) => w !== null) ?? null;
-        const chance = Math.max(...group.map((g) => g.pop));
+        const chance = Math.max(0, ...group.map((g) => g.pop ?? 0));
         const bar = Math.max(wet ? 4 : 0, (chance / 100) * BAR_MAX);
         return bar > 0 ? (
           <rect x={x(i) - 2} y={BASE - bar} width={step * GROUP - 10} height={bar} rx="4" fill={wet === 'snow' ? '#8aa0c0' : '#4c8df6'} opacity=".85" />

@@ -22,6 +22,8 @@ export interface Loaded {
   data: Record<string, Forecast | undefined>;
   /** True when the latest fetch for a city failed and there is no older data to show. */
   failed: Record<string, boolean>;
+  /** True when the latest refresh failed but older data is still shown. */
+  stale: Record<string, boolean>;
   loading: boolean;
   retry: () => void;
 }
@@ -32,6 +34,7 @@ export function useForecasts(cities: City[]): Loaded {
   const list = useMemo(() => cities, [key]);
   const [data, setData] = useState<Record<string, Forecast | undefined>>(() => Object.fromEntries(list.map((c) => [c.id, memory.get(c.id)])));
   const [failed, setFailed] = useState<Record<string, boolean>>({});
+  const [stale, setStale] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [nonce, setNonce] = useState(0);
 
@@ -42,14 +45,17 @@ export function useForecasts(cities: City[]): Loaded {
       void Promise.allSettled(list.map((c) => loadForecast(c.lat, c.lon, ctl.signal))).then((results) => {
         if (ctl.signal.aborted) return;
         const bad: Record<string, boolean> = {};
+        const old: Record<string, boolean> = {};
         results.forEach((r, i) => {
           const c = list[i];
           if (!c) return;
           if (r.status === 'fulfilled') memory.set(c.id, r.value);
-          else bad[c.id] = !memory.has(c.id);
+          else if (memory.has(c.id)) old[c.id] = true;
+          else bad[c.id] = true;
         });
         setData(Object.fromEntries(list.map((c) => [c.id, memory.get(c.id)])));
         setFailed(bad);
+        setStale(old);
         setLoading(false);
       });
     };
@@ -61,7 +67,7 @@ export function useForecasts(cities: City[]): Loaded {
   }, [list, nonce]);
 
   const retry = useCallback(() => setNonce((n) => n + 1), []);
-  return { data, failed, loading, retry };
+  return { data, failed, stale, loading, retry };
 }
 
 /** The current location hash, updated on navigation. */

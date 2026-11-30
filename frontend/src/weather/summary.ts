@@ -5,8 +5,8 @@ export type Wet = 'rain' | 'snow' | null;
 
 /** What is falling in an hour: measured amounts first, then the weather code. */
 export function hourWet(h: Hour): Wet {
-  if (h.snow >= 0.01) return 'snow';
-  if (h.rain >= 0.005) return 'rain';
+  if ((h.snow ?? 0) >= 0.01) return 'snow';
+  if ((h.rain ?? 0) >= 0.005) return 'rain';
   return codePrecip(h.code);
 }
 
@@ -32,7 +32,8 @@ export function weekday(date: string): string {
 const POINTS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 
 /** The direction the wind blows FROM, as a compass point. */
-export function compass(deg: number): string {
+export function compass(deg: number | null): string {
+  if (deg === null) return '';
   const i = Math.round((((deg % 360) + 360) % 360) / 22.5) % 16;
   return POINTS[i] ?? 'N';
 }
@@ -88,7 +89,7 @@ export function headline(current: Current, hours: Hour[]): string {
   if (later) return `Dry for now, ${gear(later)} later`;
 
   const { kind } = describeCode(current.code, current.isDay);
-  if (current.gust >= 40) return 'Hold onto your hat';
+  if ((current.gust ?? 0) >= 40) return 'Hold onto your hat';
   if (kind === 'fog') return 'Foggy, take it slow';
   if (kind === 'clear') return current.isDay ? 'Shades on, sky is clear' : 'Clear skies tonight';
   return 'Cloudy, but dry';
@@ -123,29 +124,42 @@ export function tonightTip(hours: Hour[]): Tip {
     return { emoji: '🧊', title, text: `Freezing rain is possible from ${fmtHour(win[freezingRain]?.time ?? '')}. Roads and steps can get slick.` };
   }
   if (kinds.includes('snow')) return { emoji: '🛷', title, text: 'Snow is on the way. Give yourself extra time and drive slowly.' };
-  if (Math.max(...win.map((h) => h.gust)) >= 40) return { emoji: '🌬️', title, text: 'Gusty tonight. Bring in anything loose from the porch.' };
+  if (Math.max(...win.map((h) => h.gust ?? 0)) >= 40) return { emoji: '🌬️', title, text: 'Gusty tonight. Bring in anything loose from the porch.' };
   if (kinds.includes('rain')) return { emoji: '☔', title, text: 'Rain around. Keep an umbrella by the door.' };
   if (Math.min(...win.map((h) => h.temp)) <= 32) return { emoji: '🥶', title, text: 'Freezing tonight. Cover tender plants and let outdoor taps drip.' };
   if (Math.max(...win.map((h) => h.temp)) >= 90) return { emoji: '🥵', title, text: 'A hot one. Drink water and keep midday plans light.' };
   return { emoji: '🌙', title, text: 'A quiet night ahead. Nothing to plan around.' };
 }
 
+/** Null means the API did not say; the UI shows a dash rather than 0. */
 export interface Tiles {
-  windNow: number;
+  windNow: number | null;
   windDir: string;
-  gust: number;
-  rainIn: number;
-  rainChance: number;
-  snowIn: number;
+  gust: number | null;
+  rainIn: number | null;
+  rainChance: number | null;
+  snowIn: number | null;
   snowWhen: string;
-  humidity: number;
-  dew: number;
+  humidity: number | null;
+  dew: number | null;
+}
+
+function known(values: (number | null)[]): number[] {
+  return values.filter((v): v is number => v !== null);
 }
 
 /** Numbers for the wind, rain, snow and humidity tiles (next 24 hours). */
 export function tiles(current: Current, hours: Hour[]): Tiles {
   const win = hours.slice(0, AHEAD);
-  const sum = (f: (h: Hour) => number) => Math.round(win.reduce((a, h) => a + f(h), 0) * 100) / 100;
+  const sum = (f: (h: Hour) => number | null): number | null => {
+    const v = known(win.map(f));
+    return v.length === 0 ? null : Math.round(v.reduce((a, b) => a + b, 0) * 100) / 100;
+  };
+  const max = (vals: (number | null)[]): number | null => {
+    const v = known(vals);
+    return v.length === 0 ? null : Math.round(Math.max(...v));
+  };
+  const round = (v: number | null): number | null => (v === null ? null : Math.round(v));
   const snow = phases(hours).find((p) => p.kind === 'snow');
   let snowWhen = 'None expected';
   if (snow) {
@@ -154,15 +168,15 @@ export function tiles(current: Current, hours: Hour[]): Tiles {
     snowWhen = to ? `${from} – ${fmtHour(to)}` : `From ${from}`;
   }
   return {
-    windNow: Math.round(current.wind),
+    windNow: round(current.wind),
     windDir: compass(current.dir),
-    gust: Math.round(Math.max(current.gust, ...win.slice(0, 6).map((h) => h.gust))),
+    gust: max([current.gust, ...win.slice(0, 6).map((h) => h.gust)]),
     rainIn: sum((h) => h.rain),
-    rainChance: Math.round(Math.max(0, ...win.map((h) => h.pop))),
+    rainChance: max(win.map((h) => h.pop)),
     snowIn: sum((h) => h.snow),
     snowWhen,
-    humidity: Math.round(current.humidity),
-    dew: Math.round(hours[0]?.dew ?? current.temp),
+    humidity: round(current.humidity),
+    dew: round(hours[0]?.dew ?? null),
   };
 }
 

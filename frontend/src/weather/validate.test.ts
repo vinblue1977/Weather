@@ -9,6 +9,28 @@ describe('isUsLatLon', () => {
     expect(isUsLatLon(21.3, -157.8)).toBe(true);
     expect(isUsLatLon(18.4, -66.1)).toBe(true);
   });
+  it('accepts the Virgin Islands, Guam, the Aleutians and cities near the northern border', () => {
+    expect(isUsLatLon(18.34, -64.93)).toBe(true); // St. Thomas
+    expect(isUsLatLon(13.44, 144.79)).toBe(true); // Guam
+    expect(isUsLatLon(52.9, 173.0)).toBe(true); // Attu, western Aleutians
+    expect(isUsLatLon(42.89, -78.88)).toBe(true); // Buffalo
+    expect(isUsLatLon(42.33, -83.05)).toBe(true); // Detroit
+    expect(isUsLatLon(47.6, -122.33)).toBe(true); // Seattle
+    expect(isUsLatLon(25.76, -80.19)).toBe(true); // Miami
+    expect(isUsLatLon(44.8, -68.8)).toBe(true); // Bangor
+  });
+  it('rejects Toronto, Mexico City and other non-US places', () => {
+    expect(isUsLatLon(43.65, -79.38)).toBe(false); // Toronto
+    expect(isUsLatLon(19.43, -99.13)).toBe(false); // Mexico City
+    expect(isUsLatLon(51.05, -114.07)).toBe(false); // Calgary
+    expect(isUsLatLon(23.1, -82.4)).toBe(false); // Havana
+    expect(isUsLatLon(35.7, 139.7)).toBe(false); // Tokyo
+  });
+  it('accepts Anchorage, Honolulu and San Juan', () => {
+    expect(isUsLatLon(61.22, -149.9)).toBe(true);
+    expect(isUsLatLon(21.31, -157.86)).toBe(true);
+    expect(isUsLatLon(18.47, -66.11)).toBe(true);
+  });
   it('rejects places elsewhere and bad values', () => {
     expect(isUsLatLon(51.5, -0.12)).toBe(false);
     expect(isUsLatLon(-33.9, 151.2)).toBe(false);

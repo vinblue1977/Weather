@@ -2,12 +2,13 @@ export interface Current {
   time: string;
   temp: number;
   feels: number;
-  humidity: number;
+  /** Fields the API did not report are null, never a made-up zero. */
+  humidity: number | null;
   code: number;
   isDay: boolean;
-  wind: number;
-  gust: number;
-  dir: number;
+  wind: number | null;
+  gust: number | null;
+  dir: number | null;
 }
 
 export interface Hour {
@@ -15,18 +16,19 @@ export interface Hour {
   time: string;
   temp: number;
   feels: number;
-  /** Chance of precipitation, 0-100. */
-  pop: number;
-  /** Inches. */
-  rain: number;
-  /** Inches. */
-  snow: number;
-  wind: number;
-  gust: number;
-  dir: number;
+  /** Chance of precipitation, 0-100; null when unknown. */
+  pop: number | null;
+  /** Inches, rain plus showers; null when unknown. */
+  rain: number | null;
+  /** Inches; null when unknown. */
+  snow: number | null;
+  wind: number | null;
+  gust: number | null;
+  dir: number | null;
+  /** -1 when unknown. */
   code: number;
-  humidity: number;
-  dew: number;
+  humidity: number | null;
+  dew: number | null;
 }
 
 export interface Day {
@@ -35,9 +37,9 @@ export interface Day {
   code: number;
   hi: number;
   lo: number;
-  pop: number;
-  rain: number;
-  snow: number;
+  pop: number | null;
+  rain: number | null;
+  snow: number | null;
 }
 
 export interface Forecast {

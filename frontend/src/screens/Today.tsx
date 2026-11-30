@@ -45,12 +45,12 @@ export function Today() {
 }
 
 function CityToday({ city }: { city: City }) {
-  const { data, failed, retry } = useForecasts([city]);
+  const { data, failed, stale, retry } = useForecasts([city]);
   const f = data[city.id];
   const [metric, setMetric] = useState<Metric>('temp');
   return (
     <>
-      <Header left={<Menu />} title={city.name} sub={f ? `Updated ${updated(f.fetchedAt)}` : undefined} right={<Plus />} />
+      <Header left={<Menu />} title={city.name} sub={f ? `Updated ${updated(f.fetchedAt)}${stale[city.id] ? " · Couldn't refresh" : ''}` : undefined} right={<Plus />} />
       {f ? <Body f={f} metric={metric} setMetric={setMetric} /> : failed[city.id] ? <RetryCard onRetry={retry} /> : <Loading what="forecast" />}
     </>
   );
@@ -93,10 +93,10 @@ function Body({ f, metric, setMetric }: { f: Forecast; metric: Metric; setMetric
       </section>
 
       <section class="grid">
-        <div class="g wind"><div class="l">💨 Wind</div><div class="n">{t.windNow}<small> mph</small></div><div class="w">{t.windDir} · gusts {t.gust} mph</div></div>
-        <div class="g rain"><div class="l">🌧️ Rain</div><div class="n">{t.rainIn}<small> in</small></div><div class="w">{t.rainChance}% chance next 24 h</div></div>
-        <div class="g snow"><div class="l">❄️ Snow</div><div class="n">{t.snowIn}<small> in</small></div><div class="w">{t.snowWhen}</div></div>
-        <div class="g"><div class="l">💧 Humidity</div><div class="n">{t.humidity}<small> %</small></div><div class="w">Dew point {t.dew}°</div></div>
+        <div class="g wind"><div class="l">💨 Wind</div><div class="n">{t.windNow ?? '–'}<small> mph</small></div><div class="w">{[t.windDir, t.gust === null ? '' : `gusts ${t.gust} mph`].filter(Boolean).join(' · ') || 'No wind data'}</div></div>
+        <div class="g rain"><div class="l">🌧️ Rain</div><div class="n">{t.rainIn ?? '–'}<small> in</small></div><div class="w">{t.rainChance === null ? 'Chance unknown' : `${t.rainChance}% chance next 24 h`}</div></div>
+        <div class="g snow"><div class="l">❄️ Snow</div><div class="n">{t.snowIn ?? '–'}<small> in</small></div><div class="w">{t.snowWhen}</div></div>
+        <div class="g"><div class="l">💧 Humidity</div><div class="n">{t.humidity ?? '–'}<small> %</small></div><div class="w">{t.dew === null ? 'Dew point unknown' : `Dew point ${t.dew}°`}</div></div>
       </section>
 
       <section class="tip"><span aria-hidden="true">{tip.emoji}</span><div><b>{tip.title}</b><small>{tip.text}</small></div></section>
@@ -107,7 +107,7 @@ function Body({ f, metric, setMetric }: { f: Forecast; metric: Metric; setMetric
           <div class="d">
             <b>{i === 0 ? 'Today' : weekday(d.date)}</b>
             <div aria-hidden="true">{describeCode(d.code).emoji}</div>
-            <div class="p">{d.pop >= 10 ? `${Math.round(d.pop)}%` : ''}</div>
+            <div class="p">{d.pop === null ? '–' : d.pop >= 10 ? `${Math.round(d.pop)}%` : ''}</div>
             <div class="r"><i style={{ left: `${((d.lo - range.min) / span) * 100}%`, right: `${100 - ((d.hi - range.min) / span) * 100}%` }} /></div>
             <div class="tt"><b>{Math.round(d.hi)}°</b> {Math.round(d.lo)}°</div>
           </div>

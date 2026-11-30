@@ -9,6 +9,8 @@ import { App } from './App';
 import { seedDemo } from './data';
 
 const root = document.getElementById('app');
-void seedDemo().then(() => {
+// Always render, even if the demo seed fails to load.
+const show = () => {
   if (root) render(<App />, root);
-});
+};
+seedDemo().then(show, show);

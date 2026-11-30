@@ -40,14 +40,15 @@ describe('buildForecastUrl', () => {
 });
 
 describe('parseForecast', () => {
-  it('starts the hours at the current hour and fills gaps with zeros', () => {
+  it('starts the hours at the current hour and keeps unknown values as null', () => {
     const f = parseForecast(sample(), 123);
     expect(f.fetchedAt).toBe(123);
     expect(f.hours[0]?.time).toBe('2026-11-29T16:00');
     expect(f.hours).toHaveLength(10);
-    expect(f.hours[0]?.pop).toBe(0);
+    expect(f.hours[0]?.pop).toBeNull();
+    expect(f.hours[0]?.rain).toBe(0.1);
     expect(f.current).toMatchObject({ temp: 54, isDay: true, code: 63 });
-    expect(f.days[1]).toMatchObject({ date: '2026-11-30', hi: 38, lo: 24, pop: 0, snow: 2.6 });
+    expect(f.days[1]).toMatchObject({ date: '2026-11-30', hi: 38, lo: 24, pop: null, snow: 2.6 });
   });
   it('rejects data that does not fit', () => {
     expect(() => parseForecast(null, 0)).toThrow(WeatherError);
@@ -60,6 +61,43 @@ describe('parseForecast', () => {
     const missing = sample();
     delete (missing.hourly as Record<string, unknown>).temperature_2m;
     expect(() => parseForecast(missing, 0)).toThrow(WeatherError);
+  });
+});
+
+describe('parseForecast edge cases', () => {
+  it('adds convective showers to rain (thunderstorm with rain 0, showers 0.4)', () => {
+    const base = sample();
+    const n = base.hourly.time.length;
+    const json = sample({
+      hourly: { ...base.hourly, rain: Array(n).fill(0), showers: Array(n).fill(0.4), weather_code: Array(n).fill(95) },
+      daily: { ...base.daily, rain_sum: [0, 0], showers_sum: [0.4, null] },
+    });
+    const f = parseForecast(json, 0);
+    expect(f.hours[0]?.rain).toBeCloseTo(0.4);
+    expect(f.days[0]?.rain).toBeCloseTo(0.4);
+    expect(f.days[1]?.rain).toBe(0);
+  });
+  it('keeps rain null when both rain and showers are unknown, and numbers when only one is', () => {
+    const base = sample();
+    const n = base.hourly.time.length;
+    const f = parseForecast(sample({ hourly: { ...base.hourly, rain: Array(n).fill(null), showers: Array(n).fill(null), snowfall: Array(n).fill(null), wind_speed_10m: Array(n).fill(null), relative_humidity_2m: Array(n).fill(null) } }), 0);
+    expect(f.hours[0]).toMatchObject({ rain: null, snow: null, wind: null, humidity: null });
+    const g = parseForecast(sample({ hourly: { ...base.hourly, rain: Array(n).fill(null), showers: Array(n).fill(0.2) } }), 0);
+    expect(g.hours[0]?.rain).toBeCloseTo(0.2);
+  });
+  it('keeps unknown current wind and humidity as null', () => {
+    const base = sample();
+    const f = parseForecast(sample({ current: { ...base.current, wind_speed_10m: null, relative_humidity_2m: null, wind_direction_10m: undefined } }), 0);
+    expect(f.current).toMatchObject({ wind: null, humidity: null, dir: null });
+  });
+  it('rejects a forecast with no hour at or after the current time', () => {
+    const base = sample();
+    expect(() => parseForecast(sample({ current: { ...base.current, time: '2026-12-31T10:00' } }), 0)).toThrow(WeatherError);
+  });
+  it('asks for showers', () => {
+    const url = new URL(buildForecastUrl(35.78, -78.64));
+    expect(url.searchParams.get('hourly')).toContain('showers');
+    expect(url.searchParams.get('daily')).toContain('showers_sum');
   });
 });
 
