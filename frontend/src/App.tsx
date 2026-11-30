@@ -1,30 +1,25 @@
-import { useEffect, useState } from 'preact/hooks';
-
 import { TabBar } from './components/TabBar';
-import { activeTab } from './routes';
-
-const TITLES: Record<string, string> = {
-  '#/': 'Today',
-  '#/map': 'Map',
-  '#/cities': 'Cities',
-  '#/alerts': 'Alerts',
-};
+import { useHash } from './hooks';
+import { activeTab, screenFor } from './routes';
+import { AddCity } from './screens/AddCity';
+import { Cities } from './screens/Cities';
+import { Placeholder } from './screens/Placeholder';
+import { Today } from './screens/Today';
 
 export function App() {
-  const [hash, setHash] = useState(window.location.hash || '#/');
-  useEffect(() => {
-    const onChange = () => setHash(window.location.hash || '#/');
-    window.addEventListener('hashchange', onChange);
-    return () => window.removeEventListener('hashchange', onChange);
-  }, []);
-  const tab = activeTab(hash);
+  const hash = useHash();
+  const screen = screenFor(hash);
   return (
     <>
       <main class="screen">
-        <h1>{TITLES[tab]}</h1>
-        <p class="muted">Coming soon.</p>
+        {screen === 'today' && <Today />}
+        {screen === 'cities' && <Cities />}
+        {screen === 'add' && <AddCity />}
+        {screen === 'map' && <Placeholder title="Map" />}
+        {screen === 'alerts' && <Placeholder title="Alerts" />}
+        {screen === 'settings' && <Placeholder title="Settings" back="#/" />}
       </main>
-      <TabBar active={tab} />
+      {screen !== 'add' && <TabBar active={activeTab(hash)} />}
     </>
   );
 }

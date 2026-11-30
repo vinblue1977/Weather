@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { activeTab } from './routes';
+import { activeTab, screenFor } from './routes';
 
 describe('activeTab', () => {
   it('maps hashes to tabs and falls back to Today', () => {
@@ -13,5 +13,21 @@ describe('activeTab', () => {
     expect(activeTab('#/alerts-archive')).toBe('#/');
     expect(activeTab('#/map?layer=snow')).toBe('#/map');
     expect(activeTab('')).toBe('#/');
+  });
+});
+
+describe('screenFor', () => {
+  it('matches whole paths only', () => {
+    expect(screenFor('#/')).toBe('today');
+    expect(screenFor('')).toBe('today');
+    expect(screenFor('#/cities')).toBe('cities');
+    expect(screenFor('#/cities/')).toBe('cities');
+    expect(screenFor('#/cities/add')).toBe('add');
+    expect(screenFor('#/settings')).toBe('settings');
+    expect(screenFor('#/map?layer=snow')).toBe('map');
+    expect(screenFor('#/mapping')).toBe('today');
+    expect(screenFor('#/cities/addition')).toBe('today');
+    expect(screenFor('#/__proto__')).toBe('today');
+    expect(screenFor('#/constructor')).toBe('today');
   });
 });

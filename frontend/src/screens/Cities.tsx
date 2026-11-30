@@ -1,0 +1,80 @@
+import { useState } from 'preact/hooks';
+
+import { cityLabel, MAX_CITIES, type City } from '../cities';
+import { cityStore } from '../data';
+import { Header } from '../components/Header';
+import { useCities, useForecasts } from '../hooks';
+import { describeCode } from '../weather/codes';
+import { isUsLatLon } from '../weather/validate';
+import type { Forecast } from '../weather/types';
+
+function Row({ city, f, failed, editing, first, last }: { city: City; f?: Forecast; failed: boolean; editing: boolean; first: boolean; last: boolean }) {
+  const cond = f ? describeCode(f.current.code, f.current.isDay) : null;
+  const today = f?.days[0];
+  const kind = cond?.kind ?? 'cloud';
+  const open = () => {
+    cityStore.select(city.id);
+    window.location.hash = '#/';
+  };
+  return (
+    <div class={`row k-${kind}`}>
+      {editing ? (
+        <div class="reorder">
+          <button type="button" class="mini" disabled={first} aria-label={`Move ${city.name} up`} onClick={() => cityStore.move(city.id, -1)}>▲</button>
+          <button type="button" class="mini" disabled={last} aria-label={`Move ${city.name} down`} onClick={() => cityStore.move(city.id, 1)}>▼</button>
+        </div>
+      ) : null}
+      <button type="button" class="rowmain" onClick={open} disabled={editing}>
+        <span class="ic" aria-hidden="true">{cond?.emoji ?? '⏳'}</span>
+        <span class="who">
+          <span class="nm">{cityLabel(city)}</span>
+          <span class="ds">
+            {cond ? `${cond.label}${today ? ` · H ${Math.round(today.hi)}° L ${Math.round(today.lo)}°` : ''}` : failed ? 'Could not load' : 'Loading…'}
+          </span>
+        </span>
+        <span class="big">{f ? `${Math.round(f.current.temp)}°` : '–'}</span>
+      </button>
+      {editing ? <button type="button" class="mini del" aria-label={`Remove ${city.name}`} onClick={() => cityStore.remove(city.id)}>✕</button> : null}
+    </div>
+  );
+}
+
+export function Cities() {
+  const { cities } = useCities();
+  const { data, failed } = useForecasts(cities);
+  const [editing, setEditing] = useState(false);
+  const [note, setNote] = useState('');
+
+  const locate = () => {
+    if (!('geolocation' in navigator)) return setNote('This device cannot share its location.');
+    setNote('Finding you…');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude } = pos.coords;
+        if (!isUsLatLon(latitude, longitude)) return setNote('Weather here is for US locations only.');
+        const r = cityStore.add({ name: 'My location', state: '', lat: Math.round(latitude * 10000) / 10000, lon: Math.round(longitude * 10000) / 10000 });
+        setNote(r === 'added' ? '' : r === 'full' ? `You can save up to ${MAX_CITIES} cities.` : 'That one is already saved.');
+      },
+      () => setNote('Could not get your location. You can still search by city or ZIP.'),
+      { timeout: 10_000, maximumAge: 300_000 },
+    );
+  };
+
+  return (
+    <>
+      <Header
+        left={<a class="ib" href="#/" aria-label="Back to Today">‹</a>}
+        title="Cities"
+        sub={`${cities.length} of ${MAX_CITIES} saved`}
+        right={cities.length > 0 ? <button type="button" class="ib text" onClick={() => setEditing(!editing)}>{editing ? 'Done' : 'Edit'}</button> : undefined}
+      />
+      <a class="search" href="#/cities/add"><span aria-hidden="true">🔍</span> Search city or ZIP code</a>
+      <button type="button" class="loc" onClick={locate}><span aria-hidden="true">◎</span> Use my current location</button>
+      {note ? <p class="hint" role="status">{note}</p> : null}
+      {cities.map((c, i) => (
+        <Row city={c} f={data[c.id]} failed={failed[c.id] === true} editing={editing} first={i === 0} last={i === cities.length - 1} />
+      ))}
+      {cities.length === 0 ? <p class="hint">No cities yet. Search above to add your first.</p> : <p class="hint">{editing ? 'Use ▲ ▼ to reorder, ✕ to remove' : 'Tap a city to see its forecast'}</p>}
+    </>
+  );
+}
