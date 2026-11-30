@@ -89,7 +89,8 @@ class WeatherStack(Stack):
         )
         self.poller = self._poller(topic)
         self.api = self._api()
-        DeployRole(self, "DeployRole", invoke_functions=[self.api, self.poller])  # GitHub Actions deploy role, only when the githubRepo context is set
+        # GitHub Actions deploy role, only when the githubRepo context is set
+        DeployRole(self, "DeployRole", invoke_functions=[self.api, self.poller])
 
     def _function(self, name: str, handler: str, timeout: int, concurrency: int, **kwargs) -> lambda_.Function:
         """An arm64 Lambda with one-week logs, the shared layer and read access to the Web Push key."""
