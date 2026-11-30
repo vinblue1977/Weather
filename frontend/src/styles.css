@@ -1,0 +1,50 @@
+:root {
+  --ink: #e8eaed;
+  --mute: #9aa4b2;
+  --card: #1d2533;
+  --chip: #2a3446;
+  --blue: #8ab4f8;
+  --active: #304a76;
+  --sky-top: #1c3354;
+  --sky-mid: #121c2b;
+  --sky-bottom: #0e131c;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; margin: 0; }
+
+body {
+  font-family: 'Outfit', system-ui, sans-serif;
+  font-feature-settings: 'tnum' 1;
+  color: var(--ink);
+  background: linear-gradient(180deg, var(--sky-top) 0, var(--sky-mid) 340px, var(--sky-bottom) 100%) fixed;
+  min-height: 100dvh;
+}
+
+.screen {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + 32px) 16px 120px;
+}
+
+h1 { font-size: 26px; font-weight: 600; }
+.muted { color: var(--mute); margin-top: 8px; }
+
+.tabs {
+  position: fixed;
+  inset: auto 0 0 0;
+  display: flex;
+  justify-content: space-around;
+  padding: 12px 8px calc(env(safe-area-inset-bottom) + 12px);
+  background: #171e2b;
+}
+
+.tab {
+  padding: 8px 16px;
+  border-radius: 99px;
+  color: var(--mute);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.tab[aria-current='page'] { background: var(--active); color: #d6e4ff; font-weight: 500; }
