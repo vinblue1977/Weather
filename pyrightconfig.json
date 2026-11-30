@@ -1,7 +1,8 @@
 {
-  "include": ["infra", "tests", "app.py"],
+  "include": ["infra", "backend", "tests", "app.py"],
   "venvPath": ".",
   "venv": ".venv",
   "pythonVersion": "3.14",
-  "typeCheckingMode": "standard"
+  "typeCheckingMode": "standard",
+  "extraPaths": ["backend"]
 }

@@ -12,7 +12,7 @@ Every AWS resource carries the same set of tags (see `infra/tags.py`).
 
 ## Status
 
-Bootstrapping. The approved design mock is in [`docs/design/mock/`](docs/design/mock/) (dark, Outfit font) and the
+Bootstrapped; the severe-weather alert poller, push and API backend are built (not yet deployed). The approved design mock is in [`docs/design/mock/`](docs/design/mock/) (dark, Outfit font) and the
 implementation plan is in [`docs/PLAN.md`](docs/PLAN.md).
 
 ## License

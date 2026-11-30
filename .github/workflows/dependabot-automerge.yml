@@ -1,6 +1,6 @@
 name: Dependabot auto-merge
 
-# Dependabot PRs merge themselves once the required checks pass, and the Dependabot PRs still open are rebased after any merge into main.
+# Dependabot PRs merge themselves once the required checks pass (layer/ changes wait for a human), and the Dependabot PRs still open are rebased after any merge into main.
 # Both steps use AUTOMERGE_TOKEN (a fine-grained PAT, stored as an Actions and a Dependabot secret) instead
 # of GITHUB_TOKEN: a merge made by GITHUB_TOKEN starts no push run (so no deploy), and a branch update made
 # by it starts no checks. The token needs Contents, Pull requests, Actions and Workflows write on this repo.
@@ -15,18 +15,55 @@ on:
 permissions: {}  # the token below does the work; GITHUB_TOKEN gets nothing
 
 jobs:
-  # Turns on auto-merge; GitHub merges when the required checks pass and the branch is up to date.
-  enable:
+  # Dependabot's root pip run can overwrite layer/requirements-layer.txt with the CDK packages (the Lambda would lose `cryptography`).
+  # A PR that is not a layer update (its branch is not dependabot/pip/layer/...) gets layer/requirements-layer.txt put back to main's
+  # copy through the contents API: nothing from the PR is checked out or run, and the bytes come from main. The push
+  # restarts the checks. (Dependabot stops rebasing an edited branch, so `rebase-others` comments `@dependabot recreate` on those instead.)
+  restore-layer:
     if: >-
       github.event.action != 'closed' && github.event.pull_request.user.login == 'dependabot[bot]'
+      && !startsWith(github.event.pull_request.head.ref, 'dependabot/pip/layer/')
     runs-on: ubuntu-24.04  # pinned; ubuntu-latest moves to 26 on 2026-10-19
     timeout-minutes: 5
     steps:
-      - run: gh pr merge --auto --squash "$PR" --repo "$REPO"
+      - run: |
+          f=layer/requirements-layer.txt
+          want="$(gh api "repos/$REPO/contents/$f?ref=$BASE" --jq .content | tr -d '\n')"
+          have="$(gh api "repos/$REPO/contents/$f?ref=$HEAD" --jq .content | tr -d '\n')"
+          if [ -n "$want" ] && [ "$want" != "$have" ]; then
+            sha="$(gh api "repos/$REPO/contents/$f?ref=$HEAD" --jq .sha)"
+            gh api -X PUT "repos/$REPO/contents/$f" -f message="fix: keep the Lambda layer lockfile Dependabot overwrote" \
+              -f content="$want" -f sha="$sha" -f branch="$HEAD"
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}
+          REPO: ${{ github.repository }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          HEAD: ${{ github.event.pull_request.head.ref }}
+
+  # Turns on auto-merge; GitHub merges when the required checks pass and the branch is up to date.
+  enable:
+    needs: restore-layer  # so the diff below is read after any lockfile fix-up, not before
+    if: >-
+      !cancelled() && github.event.action != 'closed' && github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04  # pinned; ubuntu-latest moves to 26 on 2026-10-19
+    timeout-minutes: 5
+    steps:
+      # A PR that touches the Lambda layer waits for a human: a swapped lockfile would break the deployed API.
+      - run: |
+          files="$(gh pr diff "$PR" --repo "$REPO" --name-only)"  # a failure here stops the step: never merge unchecked
+          if printf '%s\n' "$files" | grep -q '^layer/'; then
+            if [ "$ACTION" = opened ]; then  # once, not on every rebase
+              gh pr comment "$PR" --repo "$REPO" --body 'Not auto-merging: this changes the layer (layer/). Check the diff, then merge by hand.'
+            fi
+          else
+            gh pr merge --auto --squash "$PR" --repo "$REPO"
+          fi
         env:
           GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
+          ACTION: ${{ github.event.action }}
 
   # Any merge into main (Dependabot's or ours) leaves open Dependabot PRs behind it, and branch protection wants
   # them up to date. Dependabot rebases its own PRs, which also starts their checks; `gh pr update-branch`
@@ -43,8 +80,14 @@ jobs:
     steps:
       - run: |
           # Only the ones behind main (UNKNOWN: GitHub has not worked it out yet right after a merge).
+          # A PR carrying the restore-layer fix-up commit counts as edited, so Dependabot would refuse a rebase: recreate it
+          # (the fix-up is then applied again on the new PR).
           for pr in $(gh pr list --repo "$REPO" --author 'app/dependabot' --state open --json number,mergeStateStatus --jq '.[]|select(.mergeStateStatus=="BEHIND" or .mergeStateStatus=="UNKNOWN")|.number'); do
-            gh pr comment "$pr" --repo "$REPO" --body '@dependabot rebase'
+            if gh pr view "$pr" --repo "$REPO" --json commits --jq '.commits[].messageHeadline' | grep -q 'keep the Lambda layer lockfile'; then
+              gh pr comment "$pr" --repo "$REPO" --body '@dependabot recreate'
+            else
+              gh pr comment "$pr" --repo "$REPO" --body '@dependabot rebase'
+            fi
           done
         env:
           GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}

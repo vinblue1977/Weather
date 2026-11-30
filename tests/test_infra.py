@@ -14,8 +14,9 @@ from infra.web import content_security_policy
 
 # The same feature flags as a real synth, so tests render the template the way a deploy does.
 CDK_CONTEXT = {k: v for k, v in json.loads(Path("cdk.json").read_text())["context"].items() if k.startswith("@")}
-# A stand-in site so tests and `make synth` don't need a frontend build (a deploy uses frontend/dist).
+# Stand-ins so tests and `make synth` need no frontend build or built layer (a deploy uses frontend/dist and build/layer).
 CDK_CONTEXT["siteDir"] = "tests/fixtures/site"
+CDK_CONTEXT["layerDir"] = "tests/fixtures/layer"
 
 
 def _build(**context: str) -> tuple[WeatherStack, Template]:
@@ -46,15 +47,19 @@ def test_table_is_protected_and_inside_the_free_tier() -> None:
 
 
 def test_provisioned_capacity_fits_the_always_free_allowance() -> None:
-    """25 read and 25 write units are always free per account; stay well under so later tables fit too."""
+    """25 read and 25 write units are always free per account, indexes included; stay under 15 so later tables fit too."""
     _, template = _build()
     reads = writes = 0
     for table in template.find_resources("AWS::DynamoDB::Table").values():
-        throughput = table["Properties"]["ProvisionedThroughput"]
-        reads += throughput["ReadCapacityUnits"]
-        writes += throughput["WriteCapacityUnits"]
-    assert 0 < reads <= 25
-    assert 0 < writes <= 25
+        properties = table["Properties"]
+        for throughput in [
+            properties["ProvisionedThroughput"],
+            *(g["ProvisionedThroughput"] for g in properties.get("GlobalSecondaryIndexes", [])),
+        ]:
+            reads += throughput["ReadCapacityUnits"]
+            writes += throughput["WriteCapacityUnits"]
+    assert 0 < reads <= 15
+    assert 0 < writes <= 15
 
 
 def _tags(raw: object) -> dict[str, str] | None:
@@ -290,3 +295,135 @@ def test_site_resources_carry_the_required_tags() -> None:
         assert resources, kind
         for logical_id, resource in resources.items():
             assert _tags(resource["Properties"].get("Tags")) == REQUIRED_TAGS, f"{kind} {logical_id} is not tagged"
+def test_every_log_group_keeps_a_week_and_every_function_has_one() -> None:
+    _, template = _build()
+    groups = template.find_resources("AWS::Logs::LogGroup")
+    assert len(groups) == 2
+    assert all(g["Properties"]["RetentionInDays"] == 7 for g in groups.values())
+    for fn in template.find_resources("AWS::Lambda::Function").values():
+        if "Handler" in fn["Properties"] and fn["Properties"]["Handler"].startswith(("alerts.", "api.")):
+            assert fn["Properties"]["LoggingConfig"]["LogGroup"]
+
+
+def test_tags_cover_the_new_resource_types() -> None:
+    """The tag check above is generic; this pins that the resources we add really are among the tagged ones."""
+    _, template = _build()
+    for kind in (
+        "AWS::Lambda::Function",
+        "AWS::Logs::LogGroup",
+        "AWS::CloudWatch::Alarm",
+        "AWS::Events::Rule",
+        "AWS::SNS::Topic",
+        "AWS::DynamoDB::Table",
+    ):
+        resources = template.find_resources(kind)
+        assert resources, kind
+        for logical_id, resource in resources.items():
+            assert _tags(resource["Properties"].get("Tags")) == REQUIRED_TAGS, f"{kind} {logical_id}"
+
+
+def test_exactly_one_alarm_and_it_watches_the_poller() -> None:
+    _, template = _build()
+    alarms = template.find_resources("AWS::CloudWatch::Alarm")
+    assert len(alarms) == 1
+    alarm = next(iter(alarms.values()))["Properties"]
+    assert alarm["EvaluationPeriods"] == alarm["DatapointsToAlarm"] == 3
+    assert alarm["TreatMissingData"] == "breaching"  # no invocations at all is a failure too
+    assert alarm["AlarmActions"]
+    template.resource_count_is("AWS::SNS::Topic", 1)
+    template.resource_count_is("AWS::Budgets::Budget", 0)
+
+
+def test_alert_email_comes_from_context_only() -> None:
+    _, template = _build()
+    template.resource_count_is("AWS::SNS::Subscription", 0)
+    _, template = _build(alertEmail="owner@example.com")
+    template.has_resource_properties("AWS::SNS::Subscription", {"Protocol": "email", "Endpoint": "owner@example.com"})
+    assert "@" not in Path("infra/stack.py").read_text().replace("@aws-cdk", "").replace("@dataclass", "")
+
+
+def test_poller_runs_every_minute_without_overlap() -> None:
+    _, template = _build()
+    template.has_resource_properties("AWS::Events::Rule", {"ScheduleExpression": "rate(1 minute)", "State": "ENABLED"})
+    template.has_resource_properties(
+        "AWS::Lambda::Function",
+        {
+            "Handler": "alerts.handler.handler",
+            "Runtime": "python3.14",
+            "Architectures": ["arm64"],
+            "ReservedConcurrentExecutions": 1,
+            "Timeout": Match.any_value(),
+        },
+    )
+    poller = next(
+        f
+        for f in template.find_resources("AWS::Lambda::Function").values()
+        if f["Properties"].get("Handler") == "alerts.handler.handler"
+    )
+    assert poller["Properties"]["Timeout"] <= 50
+    template.has_resource_properties("AWS::Lambda::EventInvokeConfig", {"MaximumRetryAttempts": 0})
+
+
+def test_function_url_is_open_but_contained() -> None:
+    _, template = _build()
+    template.resource_count_is("AWS::ApiGateway::RestApi", 0)
+    template.resource_count_is("AWS::ApiGatewayV2::Api", 0)
+    template.has_resource_properties("AWS::Lambda::Url", {"AuthType": "NONE"})  # no login: the handler checks the device ID
+    template.has_resource_properties(
+        "AWS::Lambda::Function", {"Handler": "api.handler.handler", "ReservedConcurrentExecutions": 5, "Timeout": 10}
+    )
+    assert (
+        "Cors" not in next(iter(template.find_resources("AWS::Lambda::Url").values()))["Properties"]
+    )  # default: no origin allowed
+
+
+def test_cors_is_limited_to_the_site_origin() -> None:
+    _, template = _build(siteOrigin="https://weather.example.com")
+    template.has_resource_properties(
+        "AWS::Lambda::Url",
+        {"Cors": Match.object_like({"AllowOrigins": ["https://weather.example.com"], "AllowCredentials": Match.absent()})},
+    )
+    for bad in ("*", "https://weather.example.com/", "weather.example.com", "http://evil.example.com"):
+        with pytest.raises(ValueError, match="siteOrigin"):
+            _build(siteOrigin=bad)
+
+
+def test_roles_are_least_privilege() -> None:
+    _, template = _build()
+    statements = [
+        s
+        for policy in template.find_resources("AWS::IAM::Policy").values()
+        for s in policy["Properties"]["PolicyDocument"]["Statement"]
+    ]
+    actions = {a for s in statements for a in ([s["Action"]] if isinstance(s["Action"], str) else s["Action"])}
+    assert not [a for a in actions if a.endswith("*")]
+    assert (
+        "dynamodb:Scan" not in actions and "ssm:GetParameters" not in actions and not any(a.startswith("kms:") for a in actions)
+    )
+    assert all(s["Resource"] != "*" for s in statements)
+    assert any(
+        s["Action"] == "ssm:GetParameter" and "parameter/weather/vapid-private-key" in json.dumps(s["Resource"])
+        for s in statements
+    )
+    # Only the poller may read the index; the API cannot write alert records through any other route either.
+    assert sum("/index/ByKind" in json.dumps(s["Resource"]) for s in statements) == 1
+
+
+def test_index_name_matches_the_backend() -> None:
+    from alerts.model import INDEX
+
+    _, template = _build()
+    template.has_resource_properties(
+        "AWS::DynamoDB::Table", {"GlobalSecondaryIndexes": [Match.object_like({"IndexName": INDEX})]}
+    )
+
+
+def test_missing_layer_is_a_clear_error() -> None:
+    with pytest.raises(FileNotFoundError, match="make layer"):
+        _build(layerDir="build/does-not-exist")
+
+
+def test_no_customer_managed_keys_or_other_paid_extras() -> None:
+    _, template = _build()
+    for kind in ("AWS::KMS::Key", "AWS::ApplicationAutoScaling::ScalableTarget", "AWS::WAFv2::WebACL", "AWS::SSM::Parameter"):
+        template.resource_count_is(kind, 0)

@@ -1,0 +1,2 @@
+# Lambda runtime dependencies (boto3 comes with the runtime). Edit, then `make lock`.
+cryptography>=50.0.1,<51  # Web Push encryption and VAPID signing
