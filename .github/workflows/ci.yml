@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # A push to main is always a merged PR (branch protection) that was up to date with main, so checks and
-# workflow-lint skip pushes. The deploy job (OIDC to AWS) arrives with the first real infrastructure PR.
+# workflow-lint skip pushes; a push to main runs `changes`, then `deploy` (OIDC to AWS) and `alert-on-failure`.
 jobs:
   # Decides whether checks and workflow-lint run: always on schedule and manual runs; on a PR only if something
   # besides docs (docs/ or top-level Markdown) changed. GitHub counts a skipped required job as passed.
@@ -207,3 +207,150 @@ jobs:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec  # v5.0.1
         with:
           fail-on-severity: high
+
+  # Decides whether a push to main deploys: anything outside docs, Markdown, tests, scripts and CI config
+  # (except this workflow, which holds the deploy step). A manual run on main always deploys: merges made by
+  # GITHUB_TOKEN don't start a push run, so `gh workflow run ci.yml --ref main` covers them (CLAUDE.md).
+  changes:
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04  # pinned; ubuntu-latest moves to 26 on 2026-10-19
+    timeout-minutes: 5
+    outputs:
+      deploy: ${{ steps.diff.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        run: |
+          # The whole push range; an unknown base (new branch, force push, manual run) deploys.
+          if [ "$EVENT" = workflow_dispatch ]; then
+            changed="manual-run"
+          elif git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            changed="$(git diff --name-only "$BEFORE" "$GITHUB_SHA")"
+          else
+            changed="unknown-base"
+          fi
+          echo "$changed"
+          deployable="$(grep -Ev '^(docs/|\.github/|tests/|scripts/|LICENSE$|pyrightconfig\.json$)|\.md$' <<<"$changed" || true)"
+          if grep -qx '.github/workflows/ci.yml' <<<"$changed"; then deployable=yes; fi
+          echo "deploy=$([ -n "$deployable" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+        env:
+          BEFORE: ${{ github.event.before }}
+          EVENT: ${{ github.event_name }}
+
+  # Setup, once (docs/deploy.md): the deploy role exists (first deploy done by hand), the `production` environment is
+  # restricted to main, and the secrets and variables below are set. The role trusts that environment only.
+  #   secret   AWS_DEPLOY_ROLE_ARN  the GitHubDeployRoleArn stack output
+  #   secret   ALERT_EMAIL          where the poller alarm emails (the deploy fails without it)
+  #   variable SITE_ORIGIN          optional: the SiteOrigin output; lets the API's CORS allow the site
+  #   variable API_ORIGIN           optional: the ApiUrl output without a trailing slash; lets the site's CSP call the API
+  #   variable AWS_REGION           optional: defaults to us-east-2
+  deploy:
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true'
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04  # pinned; ubuntu-latest moves to 26 on 2026-10-19
+    timeout-minutes: 30
+    environment: production   # deployment branches: main only (repo settings)
+    permissions:
+      contents: read
+      id-token: write   # GitHub OIDC -> short-lived AWS credentials, no stored access keys
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm  # the pinned CDK CLI, keyed on package-lock.json
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          version: "0.12.19"
+          enable-cache: true
+          cache-dependency-glob: |
+            requirements*.txt
+            layer/requirements-layer.txt
+      - name: Build (no AWS credentials yet, hash-checked installs only)
+        run: |
+          uv venv --seed --python "$(which python)" .venv
+          uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt
+          make audit  # an advisory published since the PR stops the deploy (the PR already ran the tests)
+          make layer  # the locked runtime dependencies for the Lambdas, hash-checked
+          npm ci --ignore-scripts --no-audit --no-fund  # the pinned CDK CLI (package-lock.json)
+          npm ci --prefix frontend --ignore-scripts --no-audit --no-fund && npm --prefix frontend run build
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd  # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-2' }}
+          mask-aws-account-id: true  # public repo: logs are public
+      - name: Deploy
+        run: |
+          : "${ALERT_EMAIL:?set the ALERT_EMAIL secret}"  # a missing secret would silently drop the alarm emails
+          . .venv/bin/activate
+          args=(-c "alertEmail=$ALERT_EMAIL" -c layerDir=build/layer)
+          # SITE_ORIGIN and API_ORIGIN are circular (the API's CORS needs the CloudFront domain, the site's CSP needs the
+          # function URL), so the first deploy runs without them; set them from the stack outputs for the next one.
+          if [ -n "${SITE_ORIGIN:-}" ]; then args+=(-c "siteOrigin=$SITE_ORIGIN"); else echo "::notice::SITE_ORIGIN is not set: browsers are refused by the API (CORS)"; fi
+          if [ -n "${API_ORIGIN:-}" ]; then args+=(-c "apiOrigin=$API_ORIGIN"); else echo "::notice::API_ORIGIN is not set: the site's CSP blocks calls to the API"; fi
+          npx --no-install cdk deploy --require-approval never "${args[@]}" --outputs-file cdk-outputs.json
+        env:
+          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}  # masked in logs
+          SITE_ORIGIN: ${{ vars.SITE_ORIGIN }}
+          API_ORIGIN: ${{ vars.API_ORIGIN }}
+      - name: Smoke test
+        run: |
+          site="$(jq -er '.Weather.SiteUrl' cdk-outputs.json)"
+          api="$(jq -er '.Weather.ApiUrl' cdk-outputs.json)"
+          api_fn="$(jq -er '.Weather.ApiFunction' cdk-outputs.json)"
+          poller_fn="$(jq -er '.Weather.PollerFunction' cdk-outputs.json)"
+          check() {  # check <wanted codes, space separated> <url>
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 --retry 3 --retry-all-errors "$2")"
+            echo "$2 -> $code (want $1)"; [[ " $1 " == *" $code "* ]]
+          }
+          check "200" "$site"
+          # The function URL is open by design; without a device ID the handler answers 400 (403 for an unknown one).
+          # A 200 would mean the ID check is gone; a 5xx a broken Lambda (a missing layer fails the import).
+          check "400 403" "${api}settings"
+          # Call each Lambda itself, so a failure that never reaches the URL or the schedule still fails the deploy.
+          # Safe payloads: the API gets a request with no device ID (rejected before any table access); the poller's handler
+          # ignores its event and does its normal run (it reads the table and asks NWS, as it does every minute).
+          # A few tries: the poller's one reserved slot may be busy with the scheduled run, and NWS may blip.
+          invoke() {  # invoke <function> <payload>
+            for attempt in 1 2 3; do
+              rm -f invoke.json  # never read a payload left by another attempt or function
+              if err="$(aws lambda invoke --function-name "$1" --payload "$2" --cli-binary-format raw-in-base64-out \
+                --query FunctionError --output text invoke.json)" && [ "$err" = None ]; then
+                echo "$1 FunctionError: none (attempt $attempt)"; return 0
+              fi
+              echo "$1 attempt $attempt failed: ${err:-no response}"; cat invoke.json 2>/dev/null || true; sleep 20
+            done
+            return 1
+          }
+          invoke "$api_fn" '{"rawPath":"/settings","requestContext":{"http":{"method":"GET"}}}'
+          [ "$(jq -r '.statusCode' invoke.json)" = 400 ] || { echo "::error::API did not reject a request without a device ID"; exit 1; }
+          invoke "$poller_fn" '{}'
+
+  # A failed deploy on main would otherwise sit unnoticed in the Actions tab. A new issue emails the repo owner.
+  alert-on-failure:
+    needs: [changes, deploy]
+    if: always() && (needs.changes.result == 'failure' || needs.deploy.result == 'failure')  # a failure, not a skipped or cancelled run
+    runs-on: ubuntu-24.04  # pinned; ubuntu-latest moves to 26 on 2026-10-19
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - run: |
+          open="$(gh issue list --repo "$REPO" --state open --json title --jq '[.[]|select(.title==env.TITLE)]|length')"
+          if [ "$open" = 0 ]; then gh issue create --repo "$REPO" --title "$TITLE" --body "The deploy (or the check that decides whether to deploy) failed: $RUN_URL. A later push that changes only docs, tests or CI config does not deploy, so after fixing, run: gh workflow run ci.yml --ref main"; fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TITLE: Deploy failed on main
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

@@ -21,6 +21,7 @@ from aws_cdk import aws_sns_subscriptions as subs
 from cdk_nag import NagPackSuppression, NagSuppressions
 from constructs import Construct
 
+from infra.deploy_role import DeployRole
 from infra.push import VAPID_PARAM, grant_vapid
 from infra.web import Web
 
@@ -88,6 +89,8 @@ class WeatherStack(Stack):
         )
         self.poller = self._poller(topic)
         self.api = self._api()
+        # GitHub Actions deploy role, only when the githubRepo context is set
+        DeployRole(self, "DeployRole", invoke_functions=[self.api, self.poller])  # pyright: ignore[reportArgumentType]
 
     def _function(self, name: str, handler: str, timeout: int, concurrency: int, **kwargs) -> lambda_.Function:
         """An arm64 Lambda with one-week logs, the shared layer and read access to the Web Push key."""
@@ -195,6 +198,7 @@ class WeatherStack(Stack):
             else None,
         )
         CfnOutput(self, "ApiUrl", value=url.url)
+        CfnOutput(self, "ApiFunction", value=fn.function_name)
         return fn
 
     def _alert_topic(self) -> sns.Topic:
