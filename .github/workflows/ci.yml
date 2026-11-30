@@ -147,7 +147,7 @@ jobs:
       - name: Dependency vulnerability audit (when requirements change; weekly and on deploy regardless)
         if: needs.scope.outputs.deps_changed == 'true'
         run: make audit
-      - name: Synthesize and run cdk-nag security checks (the stand-in layer: the real one is built at deploy time)
+      - name: Synthesize and run cdk-nag security checks (stand-in layer; the real one is built at deploy time)
         run: make synth LAYER_DIR=tests/fixtures/layer
 
   checks:
