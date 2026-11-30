@@ -34,7 +34,7 @@ def test_send_posts_the_encrypted_message_with_urgency_ttl_and_topic(monkeypatch
         seen.update(request=request, timeout=timeout)
         return _Ok()
 
-    monkeypatch.setattr(webpush.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(webpush, "_open", urlopen)
     webpush.send(_subscription(), {"title": "x"}, vapid_key, "https://example.com", ttl=7200, urgency="normal", topic="wxabc")
     request = seen["request"]
     assert request.get_method() == "POST" and seen["timeout"] == 5
@@ -45,7 +45,7 @@ def test_send_posts_the_encrypted_message_with_urgency_ttl_and_topic(monkeypatch
 
 def test_send_defaults_to_high_urgency_and_no_topic(monkeypatch, vapid_key):
     seen = {}
-    monkeypatch.setattr(webpush.urllib.request, "urlopen", lambda request, timeout: seen.update(request=request) or _Ok())
+    monkeypatch.setattr(webpush, "_open", lambda request, timeout: seen.update(request=request) or _Ok())
     webpush.send(_subscription(), {"title": "x"}, vapid_key, "https://example.com")
     headers = {k.lower(): v for k, v in seen["request"].header_items()}
     assert headers["urgency"] == "high" and "topic" not in headers and headers["ttl"] == "86400"
@@ -56,7 +56,7 @@ def test_expired_subscription_raises_gone(monkeypatch, vapid_key, code):
     def urlopen(request, timeout):
         raise webpush.urllib.error.HTTPError(request.full_url, code, "gone", {}, None)  # pyright: ignore[reportArgumentType]
 
-    monkeypatch.setattr(webpush.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(webpush, "_open", urlopen)
     with pytest.raises(webpush.Gone):
         webpush.send(_subscription(), {"title": "x"}, vapid_key, "https://example.com")
 
@@ -65,13 +65,13 @@ def test_other_push_service_errors_are_not_gone(monkeypatch, vapid_key):
     def urlopen(request, timeout):
         raise webpush.urllib.error.HTTPError(request.full_url, 500, "boom", {}, None)  # pyright: ignore[reportArgumentType]
 
-    monkeypatch.setattr(webpush.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(webpush, "_open", urlopen)
     with pytest.raises(webpush.urllib.error.HTTPError):
         webpush.send(_subscription(), {"title": "x"}, vapid_key, "https://example.com")
 
 
 def test_send_refuses_unknown_hosts_and_urgencies_before_any_request(monkeypatch, vapid_key):
-    monkeypatch.setattr(webpush.urllib.request, "urlopen", lambda *a, **k: pytest.fail("no request expected"))
+    monkeypatch.setattr(webpush, "_open", lambda *a, **k: pytest.fail("no request expected"))
     with pytest.raises(ValueError, match="push service"):
         webpush.send(_subscription("https://169.254.169.254/latest"), {}, vapid_key, "https://example.com")
     with pytest.raises(ValueError, match="urgency"):

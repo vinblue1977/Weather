@@ -6,6 +6,7 @@ alert that disappeared from NWS decide cancelled (all clear) or simply expired.
 """
 
 import logging
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, TimeoutError, as_completed
 from decimal import Decimal
@@ -22,7 +23,10 @@ log = logging.getLogger(__name__)
 
 MAX_POINTS = 60  # per run; more points than this are polled in rotation, so a flood of fake cities cannot stall real ones
 FETCH_WORKERS = 8
-FETCH_BUDGET = 30.0  # seconds for all NWS requests in one run (the Lambda timeout is longer)
+FETCH_BUDGET = 20.0  # seconds for all NWS requests in one run (the Lambda timeout is longer)
+SEND_WORKERS = 8
+SEND_WINDOW = 25.0  # seconds from the start of a run that new pushes may begin, when the caller sets no deadline
+MAX_PUSH_FAILURES = 5  # consecutive refusals by the push service before a subscription is dropped
 GRACE = 120  # seconds: an alert that vanished this close to its end time simply expired, so no all-clear
 
 
@@ -72,7 +76,7 @@ def _fetch_all(points: list[str], fetch: Callable[[str], list[dict[str, Any]]]) 
         for future in as_completed(futures, timeout=FETCH_BUDGET):
             try:
                 results[futures[future]] = future.result()
-            except NwsError:
+            except Exception:  # NwsError, or anything odd a bad page provokes: only this point fails
                 results[futures[future]] = None
     except TimeoutError:
         pass
@@ -118,7 +122,88 @@ def _remember(state: dict[str, Any], alert: dict[str, Any]) -> None:
         state[key] = alert[key]
 
 
-def run(table: Any, fetch: Callable[[str], list[dict[str, Any]]], now: int, send: Callable[..., str] = notify) -> dict[str, int]:
+def _update_profile(table: Any, pk: str, expression: str, values: dict[str, Any] | None = None) -> int:
+    """Updates a profile that must still exist; returns pushFailures as it is afterwards (0 if the device is gone)."""
+    kwargs: dict[str, Any] = {"ExpressionAttributeValues": values} if values else {}
+    try:
+        response = table.update_item(
+            Key={"PK": pk, "SK": "PROFILE"},
+            UpdateExpression=expression,
+            ConditionExpression="attribute_exists(PK)",
+            ReturnValues="UPDATED_NEW",
+            **kwargs,
+        )
+    except table.meta.client.exceptions.ConditionalCheckFailedException:
+        return 0
+    return int(response.get("Attributes", {}).get("pushFailures", 0))
+
+
+def _record(table: Any, profile: dict[str, Any], outcome: str) -> None:
+    """What a push outcome means for the stored subscription. Runs in the main thread, after the sends."""
+    if outcome == "gone":  # notify already removed it from the table
+        profile.pop("subscription", None)
+        profile.pop("pushFailures", None)
+    elif outcome == "sent" and profile.get("pushFailures"):
+        profile.pop("pushFailures")
+        _update_profile(table, profile["PK"], "REMOVE pushFailures")
+    elif outcome == "rejected":  # the push service refuses this subscription for good: stop trying after a few minutes
+        count = _update_profile(table, profile["PK"], "ADD pushFailures :one", {":one": 1})
+        profile["pushFailures"] = count
+        if count >= MAX_PUSH_FAILURES:
+            profile.pop("subscription", None)
+            profile.pop("pushFailures", None)
+            _update_profile(table, profile["PK"], "REMOVE subscription, pushFailures")
+
+
+Task = tuple[dict[str, Any], dict[str, Any], dict[str, Any]]  # profile, message, delivery options
+
+
+def _deliver(table: Any, tasks: list[Task], send: Callable[..., str], deadline: float) -> list[str]:
+    """Sends in parallel and returns the outcomes in order. Nothing new starts after the deadline ("skipped"), so every
+    push that did start is accounted for, and the rest waits for the next run."""
+
+    def one(task: Task) -> str:
+        if time.monotonic() > deadline:
+            return "skipped"
+        try:
+            return send(table, task[0], task[1], **task[2])
+        except Exception as exc:  # a bug in one send must not lose the records of the others
+            log.warning("push error: %s", type(exc).__name__)
+            return "failed"
+
+    if not tasks:
+        return []
+    with ThreadPoolExecutor(max_workers=min(SEND_WORKERS, len(tasks))) as pool:
+        outcomes = list(pool.map(one, tasks))
+    for task, outcome in zip(tasks, outcomes, strict=True):
+        _record(table, task[0], outcome)
+    return outcomes
+
+
+def _ancestors(refs: list[str], listed: dict[str, dict[str, Any]], open_states: dict[str, dict[str, Any]]) -> list[str]:
+    """Every alert this one replaced (through NWS `references`), whether still listed or only remembered."""
+    found: list[str] = []
+    queue = list(refs)
+    while queue:
+        ref = queue.pop(0)
+        if ref in found:
+            continue
+        found.append(ref)
+        if ref in listed:
+            queue += listed[ref]["alert"]["references"]
+    return [r for r in found if r in listed or r in open_states]
+
+
+def run(
+    table: Any,
+    fetch: Callable[[str], list[dict[str, Any]]],
+    now: int,
+    send: Callable[..., str] = notify,
+    deadline: float | None = None,
+) -> dict[str, int]:
+    """`deadline` is a time.monotonic() value after which no new push starts (the handler derives it from the Lambda timeout)."""
+    if deadline is None:
+        deadline = time.monotonic() + SEND_WINDOW
     cities = _query_index(table, KIND_CITIES)
     open_states = {s["alertId"]: s for s in _query_index(table, KIND_ALERTS)}
     by_point: dict[str, list[dict[str, Any]]] = {}
@@ -145,6 +230,14 @@ def run(table: Any, fetch: Callable[[str], list[dict[str, Any]]], now: int, send
             if alert["sent"] > entry["alert"]["sent"]:
                 entry["alert"] = alert
 
+    # An alert that another listed alert replaces is only history: the replacement carries on its thread and its points.
+    referenced = {ref for e in active.values() for ref in e["alert"]["references"]}
+    listed_old: dict[str, dict[str, Any]] = {}
+    for alert_id in [i for i in active if i in referenced]:
+        if len(active) > 1:  # (a reference cycle must not empty the set)
+            listed_old[alert_id] = active.pop(alert_id)
+    replaced_ids = set(listed_old) | referenced
+
     device_cities: dict[str, list[dict[str, Any]]] = {}
     for city in cities:
         device_cities.setdefault(city["PK"], []).append(city)
@@ -154,58 +247,63 @@ def run(table: Any, fetch: Callable[[str], list[dict[str, Any]]], now: int, send
             for city in owned:
                 table.delete_item(Key={"PK": city["PK"], "SK": city["SK"]})
 
-    superseded: set[str] = set()
+    inherited_all: set[str] = set()
+    active_threads: set[str] = set()
     for alert_id, entry in active.items():
         alert = entry["alert"]
         state = open_states.get(alert_id)
         if state is None:  # the index is eventually consistent: ask the table before calling an alert new
             stored = table.get_item(Key=_state_key(alert_id), ConsistentRead=True).get("Item")
             state = _plain(stored) if stored else None
-        dirty = False
+        dirty, inherited = False, []
+        ancestors = _ancestors(alert["references"], listed_old, open_states)
+        for ancestor in ancestors:
+            if ancestor in listed_old:
+                entry["points"] |= listed_old[ancestor]["points"]
         if state is None:
             state, dirty = _new_state(alert), True
             # NWS issues an update as a new alert that references the old id: carry the history over, same thread.
-            for ref in alert["references"]:
-                old = open_states.get(ref)
-                if old is not None and ref not in active:
-                    state["thread"] = old["thread"]
+            for ancestor in ancestors:
+                old = open_states.get(ancestor)
+                if old is not None:
+                    if not inherited:
+                        state["thread"] = old["thread"]
                     state["sent"] = {**old["sent"], **state["sent"]}
-                    superseded.add(ref)
+                    inherited.append(ancestor)
+        active_threads.add(state["thread"])
         recipients: dict[str, list[str]] = {}
         for point in entry["points"]:
             for city in by_point[point]:
                 recipients.setdefault(city["PK"], []).append(city["name"])
+        tasks: list[Task] = []
+        devices: list[str] = []
         for pk, names in recipients.items():
             profile = profiles.get(pk)
             if profile is None or not profile.get("subscription"):
                 continue
-            previous = state["sent"].get(pk)
-            kind = decide(alert, previous, profile.get("minSeverity", DEFAULT_MIN_SEVERITY))
-            if kind is None:
-                continue
-            outcome = send(
-                table,
-                profile,
-                message.build(kind, alert, state["thread"], names),
-                **message.delivery(alert, kind, state["thread"], now),
-            )
+            kind = decide(alert, state["sent"].get(pk), profile.get("minSeverity", DEFAULT_MIN_SEVERITY))
+            if kind is not None:
+                built = message.build(kind, alert, state["thread"], names)
+                tasks.append((profile, built, message.delivery(alert, kind, state["thread"], now)))
+                devices.append(pk)
+        for pk, outcome in zip(devices, _deliver(table, tasks, send, deadline), strict=True):
             if outcome == "sent":
                 state["sent"][pk] = {k: alert[k] for k in ("severity", "urgency", "sent", "ends")}
                 stats["sent"] += 1
                 dirty = True
-            elif outcome == "gone":
-                profile.pop("subscription", None)
         points_now = sorted(set(state["points"]) | entry["points"])
         if state["sent"] and (dirty or points_now != state["points"] or alert["ends"] != state.get("ends")):
             state["points"] = points_now
             _remember(state, alert)
-            _save_state(table, state)
+            _save_state(table, state)  # saved per alert, right after its pushes: a cut-off run never re-sends what went out
+            for old_id in inherited:
+                table.delete_item(Key=_state_key(old_id))
+                inherited_all.add(old_id)
 
-    for alert_id in superseded:
-        table.delete_item(Key=_state_key(alert_id))
     for alert_id, state in open_states.items():
-        if alert_id not in active and alert_id not in superseded:
-            _close_if_gone(table, state, by_point, fetched, profiles, device_cities, now, send, stats)
+        if alert_id in active or alert_id in inherited_all or alert_id in replaced_ids or state["thread"] in active_threads:
+            continue  # still listed, or replaced by a listed alert: never an all clear
+        _close_if_gone(table, state, by_point, fetched, profiles, device_cities, now, send, deadline, stats)
     return stats
 
 
@@ -218,26 +316,37 @@ def _close_if_gone(
     device_cities: dict[str, list[dict[str, Any]]],
     now: int,
     send: Callable[..., str],
+    deadline: float,
     stats: dict[str, int],
 ) -> None:
     """An open alert NWS no longer lists: expired (quietly forget it) or cancelled (all clear), unless we cannot be sure."""
     watched = [p for p in state["points"] if p in by_point]
     if any(p not in fetched for p in watched):
         return  # NWS failed or was skipped for one of its points this run: do not announce an all clear on a guess
-    cancelled = bool(watched) and state["ends"] > now + GRACE
-    failed = False
-    for pk in state["sent"] if cancelled else ():
+    if not watched or state["ends"] <= now + GRACE:
+        table.delete_item(Key=_state_key(state["alertId"]))  # nobody is watching, or it simply ran out
+        return
+    stored = table.get_item(Key=_state_key(state["alertId"]), ConsistentRead=True).get("Item")
+    if stored is None:
+        return  # already closed or replaced since the index was read
+    state = _plain(stored)
+    remaining = dict(state["sent"])
+    tasks: list[Task] = []
+    devices: list[str] = []
+    for pk in state["sent"]:
         profile = profiles.get(pk)
         names = [c["name"] for c in device_cities.get(pk, []) if c["point"] in state["points"]]
         if profile is None or not names or not profile.get("allClear", True):
+            remaining.pop(pk)
             continue
-        outcome = send(
-            table,
-            profile,
-            message.build("cancel", state, state["thread"], names),
-            **message.delivery(state, "cancel", state["thread"], now),
-        )
+        built = message.build("cancel", state, state["thread"], names)
+        tasks.append((profile, built, message.delivery(state, "cancel", state["thread"], now)))
+        devices.append(pk)
+    for pk, outcome in zip(devices, _deliver(table, tasks, send, deadline), strict=True):
+        if outcome not in ("failed", "skipped"):  # those are tried again next minute, and only those
+            remaining.pop(pk)
         stats["cancelled"] += outcome == "sent"
-        failed = failed or outcome == "failed"
-    if not failed:  # a failed push is retried next minute
+    if remaining:
+        _save_state(table, {**state, "sent": remaining})
+    else:
         table.delete_item(Key=_state_key(state["alertId"]))

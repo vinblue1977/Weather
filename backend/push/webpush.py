@@ -26,6 +26,21 @@ PUSH_HOSTS = ("web.push.apple.com", "fcm.googleapis.com", "updates.push.services
 RECORD_SIZE = 4096
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A push service answers 201 or an error. A redirect would also carry our Authorization header to the new host, so
+    it is refused (urllib then raises HTTPError with the 3xx code, which is a failed delivery)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001, ANN201
+        return None
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
+
+
+def _open(request: urllib.request.Request, timeout: float) -> Any:
+    return _opener.open(request, timeout=timeout)
+
+
 class Gone(Exception):
     """The subscription no longer exists (404/410): delete it."""
 
@@ -42,6 +57,18 @@ def allowed_endpoint(endpoint: str) -> bool:
     parts = urlsplit(endpoint)
     host = parts.hostname or ""
     return parts.scheme == "https" and (host in PUSH_HOSTS or host.endswith(".notify.windows.com"))
+
+
+def valid_keys(p256dh: str, auth: str) -> bool:
+    """A subscription's keys are usable: p256dh is 65 bytes and a real point on P-256, auth is 16 bytes."""
+    try:
+        point, secret = unb64url(p256dh), unb64url(auth)
+        if len(point) != 65 or len(secret) != 16:
+            return False
+        ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), point)
+    except ValueError:  # bad base64 (binascii.Error) or a point not on the curve
+        return False
+    return True
 
 
 def _hkdf(salt: bytes, ikm: bytes, info: bytes, length: int) -> bytes:
@@ -112,7 +139,7 @@ def send(
         headers["Topic"] = topic
     request = urllib.request.Request(endpoint, data=body, method="POST", headers=headers)  # noqa: S310 - allow-listed https only
     try:
-        with urllib.request.urlopen(request, timeout=5):  # noqa: S310 - short: runs inside the alert poller
+        with _open(request, 5):  # short: runs inside the alert poller
             return
     except urllib.error.HTTPError as exc:
         if exc.code in (404, 410):

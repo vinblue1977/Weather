@@ -3,6 +3,7 @@
 import functools
 import logging
 import os
+import urllib.error
 from typing import Any
 
 import boto3
@@ -39,7 +40,9 @@ def notify(
     urgency: str = "normal",
     topic: str | None = None,
 ) -> str:
-    """Returns "sent", "gone" (subscription removed), "none" (the device has no subscription) or "failed"."""
+    """Returns "sent", "gone" (subscription removed), "none" (the device has no subscription), "rejected" (the push
+    service or the subscription is refused for good: a 3xx or 4xx other than 404/410/429, or unusable keys) or "failed"
+    (worth trying again: timeouts, 5xx, 429)."""
     subscription = device.get("subscription")
     if not subscription:
         return "none"
@@ -48,6 +51,12 @@ def notify(
     except Gone:
         remove_subscription(table, device["PK"])
         return "gone"
+    except urllib.error.HTTPError as exc:
+        log.warning("push failed: HTTP %s", exc.code)
+        return "rejected" if 300 <= exc.code < 500 and exc.code != 429 else "failed"
+    except ValueError as exc:  # an endpoint off the allow-list, or keys that are not a valid point
+        log.warning("push failed: %s", type(exc).__name__)
+        return "rejected"
     except Exception as exc:  # one bad device must not stop the others; messages can carry the endpoint, so log only the type
         log.warning("push failed: %s", type(exc).__name__)
         return "failed"

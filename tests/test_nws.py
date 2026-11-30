@@ -97,11 +97,64 @@ def test_other_client_errors_are_not_retried(web):
     assert len(seen) == 1
 
 
-@pytest.mark.parametrize("body", [{}, {"features": None}, {"features": "oops"}])
-def test_odd_but_valid_json_means_no_alerts(web, body):
+def test_a_body_without_features_means_no_alerts(web):
     script, _, _ = web
-    script.append(body)
+    script.append({})
     assert nws.fetch_point("1,2") == []
+
+
+@pytest.mark.parametrize(
+    "body", [[], None, "text", 5, [{"features": []}], {"features": None}, {"features": "oops"}, {"features": {}}]
+)
+def test_json_of_the_wrong_shape_fails_only_that_point(web, body):
+    script, seen, _ = web
+    script.append(body)
+    with pytest.raises(nws.NwsError):  # not AttributeError: one bad reply must not abort the run for every city
+        nws.fetch_point("1,2")
+    assert len(seen) == 1
+
+
+def test_malformed_entries_are_skipped_not_fatal(web):
+    script, _, _ = web
+    script.append({"features": [None, 5, "x", [], feature()]})
+    assert len(nws.fetch_point("1,2")) == 1
+
+
+@pytest.mark.parametrize(
+    "props",
+    [
+        "text",
+        [],
+        {"id": "urn:oid:A", "event": ["x"], "ends": "2999-01-01T00:00:00+00:00", "references": "oops"},
+        {
+            "id": "urn:oid:A",
+            "urgency": ["Immediate"],
+            "severity": {"x": 1},
+            "ends": "2999-01-01T00:00:00+00:00",
+            "references": [1, None, "x", {"identifier": 5}],
+        },
+        {"id": ["urn:oid:A"], "ends": "2999-01-01T00:00:00+00:00"},
+        {"id": "urn:oid:A", "ends": 5, "expires": ["x"]},
+        {"id": "urn:oid:A", "areaDesc": {"x": 1}, "headline": 5, "ends": "2999-01-01T00:00:00+00:00"},
+    ],
+)
+def test_wrong_nested_types_never_raise(props):
+    alert = nws.parse({"properties": props}, NOW)
+    assert alert is None or (alert["urgency"] == "Unknown" and alert["references"] == [] and isinstance(alert["area"], str))
+
+
+def test_end_text_comes_from_the_field_that_gave_the_end_time():
+    item = feature()
+    item["properties"].update({"ends": "", "expires": "2999-06-01T16:30:00-05:00"})
+    alert = nws.parse(item, NOW)
+    assert alert and alert["end_text"] == "2999-06-01T16:30:00-05:00"
+    assert "In effect until 4:30 PM." in message.build("new", alert, "t", ["A"])["body"]
+    item["properties"].update({"ends": "garbage", "expires": "2999-06-01T17:00:00-05:00"})
+    alert = nws.parse(item, NOW)
+    assert alert and alert["end_text"] == "2999-06-01T17:00:00-05:00"
+    item["properties"].update({"ends": "2999-06-01T18:00:00-05:00"})
+    alert = nws.parse(item, NOW)
+    assert alert and alert["end_text"] == "2999-06-01T18:00:00-05:00"
 
 
 def test_parses_a_recorded_tornado_warning():

@@ -28,10 +28,21 @@ def _get(url: str) -> bytes:
         return response.read(2_000_000)
 
 
+def _features(data: Any) -> list[dict[str, Any]]:
+    """The alert features of a response body. A body of the wrong shape fails this point (NwsError), nothing else."""
+    if not isinstance(data, dict):
+        raise NwsError("NWS answered with an unexpected body")
+    features = data.get("features", [])
+    if not isinstance(features, list):
+        raise NwsError("NWS answered with an unexpected body")
+    return [f for f in features if isinstance(f, dict)]  # one malformed entry must not hide the others
+
+
 def fetch_point(point: str) -> list[dict[str, Any]]:
     """Active alerts at "lat,lon" (as GeoJSON features). Raises NwsError once the retries are used up.
 
-    A point NWS does not cover (400/404) is not an error: it simply has no alerts.
+    A point NWS does not cover (400/404) is not an error: it simply has no alerts. A reply that is not the expected
+    JSON object is an error for this point only.
     """
     url = f"{URL}?{urllib.parse.urlencode({'point': point}, safe=',')}"
     last: Exception | None = None
@@ -39,8 +50,7 @@ def fetch_point(point: str) -> list[dict[str, Any]]:
         if attempt:
             time.sleep(RETRY_DELAYS[attempt - 1])
         try:
-            features = json.loads(_get(url)).get("features", [])
-            return features if isinstance(features, list) else []
+            return _features(json.loads(_get(url)))
         except urllib.error.HTTPError as exc:
             if exc.code in (400, 404):
                 return []
@@ -61,26 +71,43 @@ def _epoch(value: Any) -> int | None:
         return None
 
 
+def _text(value: Any, limit: int) -> str:
+    return value[:limit] if isinstance(value, str) else ""
+
+
 def parse(feature: dict[str, Any], now: int) -> dict[str, Any] | None:
-    """The fields we use from one alert, or None for what must not notify (tests, cancel messages, already over)."""
-    props = feature.get("properties") or {}
+    """The fields we use from one alert, or None for what must not notify (tests, cancel messages, already over, malformed)."""
+    props = feature.get("properties")
+    if not isinstance(props, dict):
+        return None
     alert_id = props.get("id") or feature.get("id")
-    if not alert_id or props.get("status") not in (None, "Actual") or props.get("messageType") == "Cancel":
+    if not alert_id or not isinstance(alert_id, str) or props.get("status") not in (None, "Actual"):
+        return None
+    if props.get("messageType") == "Cancel":
         return None
     sent = _epoch(props.get("sent")) or now
-    ends = _epoch(props.get("ends")) or _epoch(props.get("expires"))
-    if ends is None or ends <= now:
+    # The end time and its text come from the same field: `ends`, or `expires` when `ends` is missing or unreadable.
+    ends = end_text = None
+    for field in ("ends", "expires"):
+        ends = _epoch(props.get(field))
+        if ends is not None:
+            end_text = props[field]
+            break
+    if ends is None or end_text is None or ends <= now:
         return None  # no end time to tell people, or it is over
-    refs = props.get("references") or []
+    refs = props.get("references")
+    severity, urgency = props.get("severity"), props.get("urgency")
     return {
-        "id": str(alert_id),
-        "event": str(props.get("event") or "Weather alert")[:80],
-        "severity": props.get("severity") if props.get("severity") in ("Minor", "Moderate", "Severe", "Extreme") else "Unknown",
-        "urgency": props.get("urgency") or "Unknown",
-        "area": str(props.get("areaDesc") or "")[:160],
-        "headline": str(props.get("headline") or "")[:200],
+        "id": alert_id,
+        "event": _text(props.get("event"), 80) or "Weather alert",
+        "severity": severity if severity in ("Minor", "Moderate", "Severe", "Extreme") else "Unknown",
+        "urgency": urgency if urgency in ("Immediate", "Expected", "Future", "Past") else "Unknown",
+        "area": _text(props.get("areaDesc"), 160),
+        "headline": _text(props.get("headline"), 200),
         "sent": sent,
         "ends": ends,
-        "end_text": str(props.get("ends") or props.get("expires")),  # keeps NWS's local UTC offset for the message
-        "references": [str(r["identifier"]) for r in refs if isinstance(r, dict) and r.get("identifier")],  # the replaced ids
+        "end_text": end_text,  # keeps NWS's local UTC offset for the message
+        "references": [r["identifier"] for r in refs if isinstance(r, dict) and isinstance(r.get("identifier"), str)]
+        if isinstance(refs, list)
+        else [],  # the ids this alert replaces
     }

@@ -20,6 +20,7 @@ ever reach its own data. No or malformed ID: 400. A well-formed ID nobody regist
 import base64
 import binascii
 import functools
+import hashlib
 import json
 import logging
 import math
@@ -36,15 +37,18 @@ from boto3.dynamodb.conditions import Key
 from alerts.model import (
     DEFAULT_MIN_SEVERITY,
     INACTIVE_DEVICE_DAYS,
+    INDEX,
     KIND_CITIES,
+    KIND_DEVICES,
     MAX_CITIES,
+    MAX_DEVICES,
     MIN_SEVERITIES,
     city_id,
     device_pk,
     point_key,
 )
 from push.notify import notify
-from push.webpush import allowed_endpoint, unb64url
+from push.webpush import allowed_endpoint, valid_keys
 
 log = logging.getLogger(__name__)
 logging.getLogger().setLevel(logging.INFO)
@@ -190,36 +194,106 @@ def _conflict(table: Any) -> type[Exception]:
 # --- routes -----------------------------------------------------------------------------------------------------------
 
 
+DEVICES_COUNTER = ("STATS#devices", "COUNT")
+
+
+def _bump(table: Any, key: tuple[str, str], limit: int, ttl: int | None) -> bool:
+    """Count one more against a cap; False when the cap is reached. Counter items are one write each (5 WCU table)."""
+    names = {"#t": "ttl"} if ttl else None
+    try:
+        table.update_item(
+            Key={"PK": key[0], "SK": key[1]},
+            UpdateExpression="SET n = if_not_exists(n, :zero) + :one" + (", #t = :t" if ttl else ""),
+            ConditionExpression="attribute_not_exists(n) OR n < :max",
+            **({"ExpressionAttributeNames": names} if names else {}),
+            ExpressionAttributeValues={":zero": 0, ":one": 1, ":max": limit} | ({":t": ttl} if ttl else {}),
+        )
+    except _conflict(table):
+        return False
+    return True
+
+
+def _release(table: Any, key: tuple[str, str]) -> None:
+    """Give a count back (a sign-up that failed, or a device that was deleted)."""
+    try:
+        table.update_item(
+            Key={"PK": key[0], "SK": key[1]},
+            UpdateExpression="SET n = n - :one",
+            ConditionExpression="n > :zero",
+            ExpressionAttributeValues={":zero": 0, ":one": 1},
+        )
+    except _conflict(table):
+        pass
+
+
+def _reserve_device_slot(table: Any, limit: int) -> bool:
+    """The counter drifts upward when DynamoDB's TTL expires a device, so at the cap it is checked against a real count
+    (a cheap COUNT query on the sparse index, only when the cap looks reached) before anyone is turned away."""
+    if _bump(table, DEVICES_COUNTER, limit, None):
+        return True
+    counted, kwargs = 0, {"IndexName": INDEX, "KeyConditionExpression": Key("gsi1pk").eq(KIND_DEVICES), "Select": "COUNT"}
+    while True:
+        page = table.query(**kwargs)
+        counted += page["Count"]
+        if "LastEvaluatedKey" not in page:
+            break
+        kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+    if counted >= limit:
+        return False
+    table.put_item(Item={"PK": DEVICES_COUNTER[0], "SK": DEVICES_COUNTER[1], "n": counted})
+    return _bump(table, DEVICES_COUNTER, limit, None)
+
+
 def register(pk: str, profile: dict[str, Any], event: dict[str, Any], now: int) -> tuple[int, Any]:
     table = _table()
     existing = table.get_item(Key={"PK": pk, "SK": "PROFILE"}).get("Item")
     if existing is not None:
         _touch(existing, now)
         return 200, _settings(existing)
-    # Sign-ups per day are capped, so a script cannot fill the table (or the poller's work) with fake devices.
-    limit = int(os.environ.get("REGISTER_DAILY_LIMIT", "200"))
+    # Sign-ups are capped per source address, per day and in total, so a script cannot fill the table (or the poller's
+    # work) with fake devices. Only a hash of the address is stored, and it is never logged. Each count is taken first and
+    # given back if the sign-up does not complete, so a lost race or a refusal does not burn a slot.
+    day = f"STATS#{time.strftime('%Y%m%d', time.gmtime(now))}"
+    source = (event.get("requestContext") or {}).get("http", {}).get("sourceIp") or "unknown"
+    ip_key = (day, "IP#" + hashlib.sha256(str(source).encode()).hexdigest())
+    day_key = (day, "REGISTRATIONS")
+    expiry = now + 3 * DAY
+    taken: list[tuple[str, str]] = []
     try:
-        table.update_item(
-            Key={"PK": f"STATS#{time.strftime('%Y%m%d', time.gmtime(now))}", "SK": "REGISTRATIONS"},
-            UpdateExpression="SET n = if_not_exists(n, :zero) + :one, #t = :t",
-            ConditionExpression="attribute_not_exists(n) OR n < :max",
-            ExpressionAttributeNames={"#t": "ttl"},
-            ExpressionAttributeValues={":zero": 0, ":one": 1, ":max": limit, ":t": now + 3 * DAY},
-        )
-    except _conflict(table):
-        raise HttpError(429, "Too many new devices today; try again tomorrow") from None
-    profile = {
-        "PK": pk,
-        "SK": "PROFILE",
-        "minSeverity": DEFAULT_MIN_SEVERITY,
-        "allClear": True,
-        "createdAt": now,
-        "ttl": now + INACTIVE_DEVICE_DAYS * DAY,
-    }
-    try:
+        for key, limit, ttl, status, problem in (
+            (ip_key, int(os.environ.get("REGISTER_IP_LIMIT", "10")), expiry, 429, "Too many new devices from this network today"),
+            (
+                day_key,
+                int(os.environ.get("REGISTER_DAILY_LIMIT", "200")),
+                expiry,
+                429,
+                "Too many new devices today; try again tomorrow",
+            ),
+            (DEVICES_COUNTER, MAX_DEVICES, None, 503, "This service is at its device limit"),
+        ):
+            reserved = _reserve_device_slot(table, limit) if key == DEVICES_COUNTER else _bump(table, key, limit, ttl)
+            if not reserved:
+                raise HttpError(status, problem)
+            taken.append(key)
+        profile = {
+            "PK": pk,
+            "SK": "PROFILE",
+            "minSeverity": DEFAULT_MIN_SEVERITY,
+            "allClear": True,
+            "createdAt": now,
+            "ttl": now + INACTIVE_DEVICE_DAYS * DAY,
+            "gsi1pk": KIND_DEVICES,
+            "gsi1sk": pk,
+        }
         table.put_item(Item=profile, ConditionExpression="attribute_not_exists(PK)")
-    except _conflict(table):
-        return 200, _settings(_profile(pk))  # a parallel request registered it first
+    except _conflict(table):  # a parallel request registered it first
+        for key in taken:
+            _release(table, key)
+        return 200, _settings(_profile(pk))
+    except Exception:
+        for key in taken:
+            _release(table, key)
+        raise
     return 201, _settings(profile)
 
 
@@ -229,6 +303,7 @@ def delete_device(pk: str, profile: dict[str, Any], event: dict[str, Any], now: 
     with table.batch_writer() as batch:
         for key in keys:
             batch.delete_item(Key=key)
+    _release(table, DEVICES_COUNTER)
     return 204, None
 
 
@@ -270,18 +345,14 @@ def put_subscription(pk: str, profile: dict[str, Any], event: dict[str, Any], no
         raise HttpError(400, "Not a supported push service")
     if not isinstance(keys, dict) or set(keys) != {"p256dh", "auth"}:
         raise HttpError(400, "keys must hold p256dh and auth")
-    try:
-        for name, size in (("p256dh", 65), ("auth", 16)):
-            value = keys[name]
-            if not isinstance(value, str) or not B64URL.fullmatch(value) or len(unb64url(value)) != size:
-                raise ValueError(name)
-    except ValueError:  # binascii.Error is a ValueError
-        raise HttpError(400, "Invalid push keys") from None
+    p256dh, auth = keys["p256dh"], keys["auth"]
+    if not all(isinstance(k, str) and B64URL.fullmatch(k) for k in (p256dh, auth)) or not valid_keys(p256dh, auth):
+        raise HttpError(400, "Invalid push keys")  # not 65 bytes forming a P-256 point, or auth not 16 bytes
     table = _table()
     try:
         table.update_item(
             Key={"PK": pk, "SK": "PROFILE"},
-            UpdateExpression="SET subscription = :s",
+            UpdateExpression="SET subscription = :s REMOVE pushFailures",
             ConditionExpression="attribute_exists(PK)",
             ExpressionAttributeValues={":s": {"endpoint": endpoint, "keys": {"p256dh": keys["p256dh"], "auth": keys["auth"]}}},
         )

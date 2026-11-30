@@ -17,7 +17,7 @@
 - `layer/requirements-layer.txt` must only hold what `layer/requirements-layer.in` needs (`tests/test_layer_lock.py` checks it). A Dependabot run that overwrites it with the CDK packages leaves the deployed Lambdas without `cryptography`.
 - `layer/requirements-layer.in`/`requirements-layer.txt` have unique names so Dependabot's root run can't mistake them for `requirements.in`/`.txt`, and the `restore-layer` job in `dependabot-automerge.yml` puts main's `layer/requirements-layer.txt` back on any non-layer Dependabot PR.
 - Layer packages are ignored in the root pip entry of `.github/dependabot.yml`; the `/layer` entry owns them. Add any new layer package to that ignore list.
-- Review every Dependabot PR that touches `layer/`: the diff should be small pin bumps, never a different package set. These PRs are not auto-merged.
+- Review every Dependabot PR that touches `layer/`: the diff should be small pin bumps, never a different package set. These PRs are not auto-merged. After merging a layer PR by hand, run `make lock` and push the dev-lock bump (moto pulls `cryptography` into `requirements-dev.txt`, which Dependabot's root run ignores; `tests/test_layer_lock.py` fails until they match).
 - `make layer` builds `build/layer` (arm64, Python 3.14 wheels, no Docker); `cdk deploy` needs it. Tests and CI synth use the stand-in `tests/fixtures/layer` (`-c layerDir=...`).
 
 ## Tags
