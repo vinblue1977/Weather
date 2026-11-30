@@ -295,10 +295,12 @@ def test_site_resources_carry_the_required_tags() -> None:
         assert resources, kind
         for logical_id, resource in resources.items():
             assert _tags(resource["Properties"].get("Tags")) == REQUIRED_TAGS, f"{kind} {logical_id} is not tagged"
+
+
 def test_every_log_group_keeps_a_week_and_every_function_has_one() -> None:
     _, template = _build()
     groups = template.find_resources("AWS::Logs::LogGroup")
-    assert len(groups) == 2
+    assert len(groups) == 3  # the poller, the API and the site-deploy helper (infra/web.py): no implicit, never-expiring groups
     assert all(g["Properties"]["RetentionInDays"] == 7 for g in groups.values())
     for fn in template.find_resources("AWS::Lambda::Function").values():
         if "Handler" in fn["Properties"] and fn["Properties"]["Handler"].startswith(("alerts.", "api.")):
@@ -389,11 +391,14 @@ def test_cors_is_limited_to_the_site_origin() -> None:
 
 
 def test_roles_are_least_privilege() -> None:
+    """Our own roles (poller, API) have exact actions and resources. CDK's BucketDeployment helper (infra/web.py) is the one
+    exception: it needs S3 wildcards and CloudFront invalidation, which its scoped cdk-nag suppressions explain."""
     _, template = _build()
+    policies = template.find_resources("AWS::IAM::Policy")
+    helper = [lid for lid in policies if lid.startswith("CustomCDKBucketDeployment")]
+    assert len(helper) == 1, "expected exactly the BucketDeployment helper to be excluded"
     statements = [
-        s
-        for policy in template.find_resources("AWS::IAM::Policy").values()
-        for s in policy["Properties"]["PolicyDocument"]["Statement"]
+        s for lid, policy in policies.items() if lid not in helper for s in policy["Properties"]["PolicyDocument"]["Statement"]
     ]
     actions = {a for s in statements for a in ([s["Action"]] if isinstance(s["Action"], str) else s["Action"])}
     assert not [a for a in actions if a.endswith("*")]
