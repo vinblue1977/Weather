@@ -1,0 +1,28 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.coverage
+build/
+
+# CDK
+cdk.out/
+cdk.context.json
+cdk-outputs.json
+
+# Frontend and dev tools
+node_modules/
+frontend/dist/
+
+# Secrets and local config
+.env
+.env.*
+*.pem
+
+# Local scratch: design explorations and browser-tool captures (the approved mock is in docs/design/)
+mock/
+.playwright-mcp/
+
+.DS_Store
