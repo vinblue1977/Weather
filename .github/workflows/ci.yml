@@ -70,10 +70,12 @@ jobs:
           enable-cache: true
           cache-dependency-glob: |
             requirements*.txt
+            layer/requirements-layer.txt
       - name: Install Python dependencies (uv; --seed keeps pip in the venv)
         run: |
           uv venv --seed --python "$(which python)" .venv
           uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt
+          uv pip install --python .venv/bin/python --require-hashes --no-deps -r layer/requirements-layer.txt
           uv pip check --python .venv/bin/python
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
@@ -129,10 +131,12 @@ jobs:
           enable-cache: true
           cache-dependency-glob: |
             requirements*.txt
+            layer/requirements-layer.txt
       - name: Install Python dependencies (uv; --seed keeps pip in the venv)
         run: |
           uv venv --seed --python "$(which python)" .venv
           uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt
+          uv pip install --python .venv/bin/python --require-hashes --no-deps -r layer/requirements-layer.txt
           uv pip check --python .venv/bin/python
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
@@ -143,8 +147,8 @@ jobs:
       - name: Dependency vulnerability audit (when requirements change; weekly and on deploy regardless)
         if: needs.scope.outputs.deps_changed == 'true'
         run: make audit
-      - name: Synthesize and run cdk-nag security checks
-        run: make synth
+      - name: Synthesize and run cdk-nag security checks (stand-in layer; the real one is built at deploy time)
+        run: make synth LAYER_DIR=tests/fixtures/layer
 
   checks:
     needs: [scope, python, frontend, synth]

@@ -17,7 +17,7 @@ updates:
     groups:
       actions:
         patterns: ["*"]
-  # The CDK app and dev tools (requirements*.in; hashed lockfiles beside them).
+  # The CDK app and dev tools (requirements.in, requirements-dev.in; hashed lockfiles beside them).
   - package-ecosystem: pip
     directory: /
     schedule:
@@ -35,12 +35,31 @@ updates:
       # cdk-nag 3 replaces the suppression API (experimental, no grouped acknowledgments yet).
       - dependency-name: cdk-nag
         versions: [">=3.0.0"]
+      # Layer packages (layer/requirements-layer.in) belong to the /layer entry below. In a sibling project this entry overwrote the
+      # layer lockfile with the CDK packages, even for bumps of non-layer packages, so the Lambda lost `cryptography`. The layer
+      # files have unique names (requirements-layer.in/.txt) so this entry does not mistake them for its own requirements.in/.txt.
+      # Add any new layer package here too.
+      - dependency-name: cryptography
+  # The Lambda layer: requirements-layer.in holds the ranges; Dependabot regenerates the hashed lockfile.
+  - package-ecosystem: pip
+    directory: /layer
+    schedule:
+      interval: weekly
+      day: wednesday
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      layer:
+        patterns: ["*"]
   # The CDK CLI that deploys and pyright (package.json).
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
-      day: wednesday
+      day: thursday
     cooldown:
       default-days: 7
     commit-message:
@@ -54,7 +73,7 @@ updates:
     directory: /frontend
     schedule:
       interval: weekly
-      day: thursday
+      day: friday
     cooldown:
       default-days: 7
     commit-message:
