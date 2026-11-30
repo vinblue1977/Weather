@@ -7,7 +7,7 @@
 - `git pull` main before branching. Use a conventional title (`feat:`, `fix:`, `ci:`, `docs:`).
 - **Code review:** every PR with code changes gets `/code-review` on the local changes before the first push. Fix the findings, then push and open the PR once, so CI runs once. If a PR already exists without a review, run it right away. Show the findings in the chat in full, as a table: #, file:line, finding, failure scenario, action taken (fixed, or skipped and why). Docs-only PRs skip it.
 - Run `make check` before pushing.
-- After `gh pr create`, run `gh pr merge --auto --squash` yourself. Merges made with `GITHUB_TOKEN` don't start the push run, so a deploy would be skipped.
+- After `gh pr create`, run `gh pr merge --auto --squash` yourself. Merges made with `GITHUB_TOKEN` don't start the push run, so a deploy would be skipped: if a PR merges without a push run, run `gh workflow run ci.yml --ref main` (setup and rollback in `docs/deploy.md`).
 - Dependabot PRs merge themselves (`dependabot-automerge.yml`, using the `AUTOMERGE_TOKEN` PAT) and the workflow comments `@dependabot rebase` on the ones still open. Never `gh pr update-branch` a Dependabot PR: Dependabot then refuses to rebase it (fix: comment `@dependabot recreate`). If the token expires, merges stop; renew the secret.
 - When an earlier PR merges, run `gh pr update-branch <n>` on your own PRs still open (branch protection needs them up to date).
 - After a PR merges, delete its branches: `git fetch --prune`, then `git branch -D` every local branch marked `gone` (and any remote branch of a merged PR that GitHub left behind). Never delete a branch with an open PR.

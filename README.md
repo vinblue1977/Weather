@@ -15,6 +15,8 @@ Every AWS resource carries the same set of tags (see `infra/tags.py`).
 Bootstrapped; the severe-weather alert poller, push and API backend are built (not yet deployed). The approved design mock is in [`docs/design/mock/`](docs/design/mock/) (dark, Outfit font) and the
 implementation plan is in [`docs/PLAN.md`](docs/PLAN.md).
 
+Deploys: merges to `main` deploy to AWS from GitHub Actions (OIDC); one-time setup in [`docs/deploy.md`](docs/deploy.md).
+
 ## License
 
 MIT
