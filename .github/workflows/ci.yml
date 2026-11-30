@@ -324,6 +324,7 @@ jobs:
           # A few tries: the poller's one reserved slot may be busy with the scheduled run, and NWS may blip.
           invoke() {  # invoke <function> <payload>
             for attempt in 1 2 3; do
+              rm -f invoke.json  # never read a payload left by another attempt or function
               if err="$(aws lambda invoke --function-name "$1" --payload "$2" --cli-binary-format raw-in-base64-out \
                 --query FunctionError --output text invoke.json)" && [ "$err" = None ]; then
                 echo "$1 FunctionError: none (attempt $attempt)"; return 0
@@ -338,8 +339,8 @@ jobs:
 
   # A failed deploy on main would otherwise sit unnoticed in the Actions tab. A new issue emails the repo owner.
   alert-on-failure:
-    needs: deploy
-    if: always() && needs.deploy.result == 'failure'  # the deploy itself failed, not a skipped or cancelled run
+    needs: [changes, deploy]
+    if: always() && (needs.changes.result == 'failure' || needs.deploy.result == 'failure')  # a failure, not a skipped or cancelled run
     runs-on: ubuntu-24.04  # pinned; ubuntu-latest moves to 26 on 2026-10-19
     timeout-minutes: 5
     permissions:
@@ -347,7 +348,7 @@ jobs:
     steps:
       - run: |
           open="$(gh issue list --repo "$REPO" --state open --json title --jq '[.[]|select(.title==env.TITLE)]|length')"
-          if [ "$open" = 0 ]; then gh issue create --repo "$REPO" --title "$TITLE" --body "The deploy job failed: $RUN_URL"; fi
+          if [ "$open" = 0 ]; then gh issue create --repo "$REPO" --title "$TITLE" --body "The deploy (or the check that decides whether to deploy) failed: $RUN_URL. A later push that changes only docs, tests or CI config does not deploy, so after fixing, run: gh workflow run ci.yml --ref main"; fi
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
