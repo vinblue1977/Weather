@@ -1,0 +1,104 @@
+// Demo data for local development only; loaded by a dynamic import that production builds drop.
+import type { NewCity } from './cities';
+import type { Forecast, Hour, Place } from './weather/types';
+
+export const DEMO_CITIES: NewCity[] = [
+  { name: 'Raleigh', state: 'NC', lat: 35.7721, lon: -78.6386 },
+  { name: 'Denver', state: 'CO', lat: 39.7392, lon: -104.9903 },
+  { name: 'Seattle', state: 'WA', lat: 47.6062, lon: -122.3321 },
+  { name: 'Miami', state: 'FL', lat: 25.7617, lon: -80.1918 },
+  { name: 'Austin', state: 'TX', lat: 30.2672, lon: -97.7431 },
+];
+
+const PLACES: Place[] = [
+  { name: 'Raleigh', state: 'NC', stateName: 'North Carolina', county: 'Wake County', lat: 35.7721, lon: -78.6386 },
+  { name: 'Rahway', state: 'NJ', stateName: 'New Jersey', county: 'Union County', lat: 40.6082, lon: -74.2776 },
+  { name: 'Ralston', state: 'NE', stateName: 'Nebraska', county: 'Douglas County', lat: 41.2064, lon: -96.0442 },
+  { name: 'Ralls', state: 'TX', stateName: 'Texas', county: 'Crosby County', lat: 33.6812, lon: -101.3796 },
+];
+
+export function sampleSearch(query: string): Place[] {
+  const q = query.trim().toLowerCase();
+  if (/^\d{5}$/.test(q)) return PLACES.slice(0, 1);
+  return PLACES.filter((p) => p.name.toLowerCase().startsWith(q));
+}
+
+type Kind = 'rain-snow' | 'snow' | 'light-rain' | 'sunny' | 'partly';
+
+const KINDS: Record<string, Kind> = {
+  '35.77,-78.64': 'rain-snow',
+  '39.74,-104.99': 'snow',
+  '47.61,-122.33': 'light-rain',
+  '25.76,-80.19': 'sunny',
+  '30.27,-97.74': 'partly',
+};
+
+function pad(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+/** A forecast that starts today at 4 PM local, like the approved mock. */
+export function sampleForecast(lat: number, lon: number): Forecast {
+  const kind = KINDS[`${lat.toFixed(2)},${lon.toFixed(2)}`] ?? 'partly';
+  const base = new Date();
+  const ymd = (offset: number) => {
+    const d = new Date(Date.UTC(base.getFullYear(), base.getMonth(), base.getDate() + offset));
+    return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+  };
+  const hours: Hour[] = Array.from({ length: 48 }, (_, i) => {
+    const hour = (16 + i) % 24;
+    const day = Math.floor((16 + i) / 24);
+    const mild = kind === 'sunny' ? 78 : kind === 'snow' ? 24 : kind === 'light-rain' ? 46 : kind === 'partly' ? 63 : 54;
+    const temp = Math.round(mild - (kind === 'rain-snow' ? Math.min(i, 9) * 3 : 0) + 4 * Math.sin(((hour - 9) / 24) * 2 * Math.PI));
+    let rain = 0;
+    let snow = 0;
+    let code = kind === 'sunny' ? 0 : kind === 'partly' ? 2 : 3;
+    if (kind === 'rain-snow' && i < 14) {
+      if (i < 5) { rain = 0.08; code = 63; } else { snow = 0.25; code = 73; }
+    }
+    if (kind === 'snow' && i < 20) { snow = 0.12; code = 85; }
+    if (kind === 'light-rain' && i < 16) { rain = 0.03; code = 61; }
+    const wet = rain + snow > 0;
+    return {
+      time: `${ymd(day)}T${pad(hour)}:00`,
+      temp,
+      feels: temp - 5,
+      pop: wet ? 90 - i : kind === 'rain-snow' ? 30 : 5,
+      rain,
+      snow,
+      wind: kind === 'rain-snow' ? 24 : 9,
+      gust: kind === 'rain-snow' ? 38 : 15,
+      dir: 225,
+      code,
+      humidity: wet ? 88 : 55,
+      dew: temp - 4,
+    };
+  });
+  const first = hours[0] as Hour;
+  const names: Record<Kind, number[]> = {
+    'rain-snow': [63, 73, 0, 2, 80, 3, 3, 2, 0, 1],
+    snow: [85, 73, 71, 3, 2, 0, 1, 3, 2, 0],
+    'light-rain': [61, 61, 3, 80, 3, 2, 61, 3, 2, 0],
+    sunny: [0, 0, 1, 0, 2, 0, 0, 1, 0, 0],
+    partly: [2, 3, 2, 61, 3, 2, 0, 1, 2, 2],
+  };
+  const codes = names[kind];
+  const days = codes.map((code, i) => {
+    const hi = Math.round(first.temp + 4 + ([0, -16, -10, -3, 0, 2, -4, 3, 5, 1][i] ?? 0) * (kind === 'rain-snow' ? 1 : 0.3));
+    return {
+      date: ymd(i),
+      code,
+      hi,
+      lo: hi - (kind === 'rain-snow' ? 22 : 12) + (i % 3),
+      pop: code >= 61 ? 80 - i * 4 : code === 3 ? 10 : 0,
+      rain: 0,
+      snow: 0,
+    };
+  });
+  return {
+    fetchedAt: Date.now(),
+    current: { time: first.time, temp: first.temp, feels: first.feels, humidity: first.humidity, code: first.code, isDay: true, wind: first.wind, gust: first.gust, dir: first.dir },
+    hours,
+    days,
+  };
+}
