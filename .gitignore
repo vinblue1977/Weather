@@ -26,3 +26,4 @@ mock/
 .playwright-mcp/
 
 .DS_Store
+.claude/worktrees/
