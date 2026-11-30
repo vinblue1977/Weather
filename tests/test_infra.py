@@ -174,7 +174,6 @@ def test_distribution_is_https_only_on_the_default_domain_and_costs_nothing_extr
         "AWS::Route53::HostedZone",
         "AWS::CertificateManager::Certificate",
         "AWS::KMS::Key",
-        "AWS::CloudWatch::Alarm",  # the alert poller's alarm is the project's only one
         "AWS::Budgets::Budget",
     ):
         template.resource_count_is(kind, 0)
@@ -227,14 +226,36 @@ def test_cache_behaviors() -> None:
     config = _distribution_config(template)
     resources = template.to_json()["Resources"]
 
-    def cache_control(behavior: dict) -> str:
+    def cache_control(behavior: dict) -> str | None:
         policy = resources[behavior["ResponseHeadersPolicyId"]["Ref"]]["Properties"]["ResponseHeadersPolicyConfig"]
-        return next(h["Value"] for h in policy["CustomHeadersConfig"]["Items"] if h["Header"] == "Cache-Control")
+        values = [h["Value"] for h in policy["CustomHeadersConfig"]["Items"] if h["Header"] == "Cache-Control"]
+        return values[0] if values else None
 
     assert cache_control(config["DefaultCacheBehavior"]) == "no-cache"  # index.html, manifest, sw.js, icons
     (assets,) = config["CacheBehaviors"]
     assert assets["PathPattern"] == "/assets/*"
-    assert cache_control(assets) == "public, max-age=31536000, immutable"
+    # Never stamped by the policy: a policy also applies to error responses, and a cached 404 for a year would stick.
+    assert cache_control(assets) is None
+
+
+def test_assets_get_immutable_cache_control_on_the_objects_and_are_uploaded_first() -> None:
+    _, template = _build()
+    deployments = template.find_resources("Custom::CDKBucketDeployment")
+    by_prune = {r["Properties"].get("Prune", True): (lid, r["Properties"]) for lid, r in deployments.items()}
+    assert len(deployments) == 2
+    assets_id, assets = by_prune[False]
+    site_id, site = by_prune[True]
+    assert assets["SystemMetadata"]["cache-control"] == "public, max-age=31536000, immutable"
+    assert assets["Exclude"] == ["*"] and assets["Include"] == ["assets/*"]
+    assert site["SystemMetadata"]["cache-control"] == "no-cache"
+    assert site["Exclude"] == ["assets/*"]  # excluded from upload and from pruning, so assets are never deleted
+    assert "DistributionId" in site and "DistributionId" not in assets  # one invalidation, after both uploads
+    assert assets_id in deployments[site_id]["DependsOn"]  # assets first: index.html never points at a missing file
+
+
+def test_missing_site_folder_gives_a_clear_error() -> None:
+    with pytest.raises(FileNotFoundError, match="Build the frontend first"):
+        _build(siteDir="does/not/exist")
 
 
 def test_site_outputs_and_deploy_invalidates_everything() -> None:
@@ -244,13 +265,20 @@ def test_site_outputs_and_deploy_invalidates_everything() -> None:
     origin_parts = outputs["SiteOrigin"]["Value"]["Fn::Join"][1]
     assert origin_parts[0] == "https://"
     assert len(origin_parts) == 2  # https:// + the domain: no trailing slash
-    template.has_resource_properties("Custom::CDKBucketDeployment", {"DistributionPaths": ["/*"], "Prune": True})
+    template.has_resource_properties("Custom::CDKBucketDeployment", {"DistributionPaths": ["/*"]})
 
 
 def test_deploy_helper_is_small_and_its_logs_are_short_lived() -> None:
     _, template = _build()
     template.has_resource_properties("AWS::Logs::LogGroup", {"RetentionInDays": 7})
-    for r in template.find_resources("AWS::Lambda::Function").values():
+    # Only the BucketDeployment helper: other Lambdas in the stack (the alert poller and API) size themselves.
+    helpers = {
+        lid: r
+        for lid, r in template.find_resources("AWS::Lambda::Function").items()
+        if lid.startswith("CustomCDKBucketDeployment")
+    }
+    assert len(helpers) == 1
+    for r in helpers.values():
         assert r["Properties"]["MemorySize"] <= 128
 
 

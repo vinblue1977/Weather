@@ -31,6 +31,7 @@ frontend:           ## PWA: ESLint, TypeScript types, Vitest, Vite build and the
 	cd frontend && npm run -s lint && npm run -s typecheck && npm run -s test && npm run -s build
 	scripts/check_size.sh frontend/dist
 	! grep -rlE 'mockData|/\?mock' frontend/dist || (echo 'Demo data leaked into the build' && exit 1)
+	scripts/check_csp_compat.sh frontend/dist
 
 privacy:            ## Fail on personal data (emails, account IDs, denylisted names) in tracked files (public repo)
 	scripts/check_personal_data.sh
@@ -42,7 +43,8 @@ lock:               ## Regenerate the hashed lockfiles from the .in files
 synth:              ## Synthesize CloudFormation and run cdk-nag security checks
 	. .venv/bin/activate && $(CDK) synth --quiet -c siteDir=tests/fixtures/site
 
-diff:
+diff:               ## What a deploy would change (uploads the real build, so build the frontend first)
+	npm --prefix frontend run build
 	. .venv/bin/activate && $(CDK) diff
 
 clean:
