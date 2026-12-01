@@ -38,6 +38,12 @@ describe('urls', () => {
   it('builds base map urls', () => {
     expect(baseUrl(6, 17, 25)).toBe('https://basemaps.cartocdn.com/dark_all/6/17/25.png');
   });
+  it('adds the CARTO key only when one is set', () => {
+    expect(baseUrl(6, 17, 25, 'test-key')).toBe('https://basemaps.cartocdn.com/dark_all/6/17/25.png?key=test-key');
+    expect(baseUrl(6, 17, 25, '')).toBe('https://basemaps.cartocdn.com/dark_all/6/17/25.png');
+    expect(baseUrl(6, 17, 25, undefined)).not.toContain('key');
+    expect(baseUrl(6, 17, 25, 'a b&c')).toContain('key=a%20b%26c');
+  });
 });
 
 describe('frameLabel', () => {

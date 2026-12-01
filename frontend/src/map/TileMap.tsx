@@ -3,6 +3,9 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { pan, toPixel, visibleTiles, zoomBy, type Size, type View } from './geo';
 import { baseUrl, radarUrl } from './radar';
 
+/** CARTO key from the build (VITE_CARTO_KEY); empty in dev and tests, which use the keyless URL. */
+const CARTO_KEY = import.meta.env.VITE_CARTO_KEY as string | undefined;
+
 export interface TileCounts {
   loaded: number;
   failed: number;
@@ -80,7 +83,7 @@ export function TileMap({ view, onView, frames, current, marker, nonce, onCounts
   return (
     <div class="tmap" ref={box} role="application" aria-label="Radar map" tabIndex={0} onKeyDown={onKey} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
       {tiles.map((t) => (
-        <img key={`b${t.z}/${t.x}/${t.y}`} class="tile" alt="" draggable={false} src={baseUrl(t.z, t.x, t.y)} style={{ left: `${t.left}px`, top: `${t.top}px` }} />
+        <img key={`b${t.z}/${t.x}/${t.y}`} class="tile" alt="" draggable={false} src={baseUrl(t.z, t.x, t.y, CARTO_KEY)} style={{ left: `${t.left}px`, top: `${t.top}px` }} />
       ))}
       {frames.map((time, i) =>
         // Only the visible frame is drawn, to spare the radar server.

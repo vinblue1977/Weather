@@ -55,8 +55,10 @@ export function radarUrl(time: string | null, z: number, x: number, y: number): 
   return `${RADAR_HOST}${WMS_PATH}?${params.toString()}`;
 }
 
-export function baseUrl(z: number, x: number, y: number): string {
-  return `${BASE_HOST}/dark_all/${z}/${x}/${y}.png`;
+/** Dark Matter tile; CARTO's API key (optional, set at build time) goes in the `key` query parameter. */
+export function baseUrl(z: number, x: number, y: number, key?: string): string {
+  const url = `${BASE_HOST}/dark_all/${z}/${x}/${y}.png`;
+  return key ? `${url}?key=${encodeURIComponent(key)}` : url;
 }
 
 /** "Latest radar" or "35 min earlier · 3:35 PM" (the clock time is when the image was valid, near enough). */

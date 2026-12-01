@@ -89,6 +89,16 @@ gh variable set API_ORIGIN --env production --repo "$REPO" --body "$API_ORIGIN"
 
 Until they are set, deploys still succeed (with a notice in the log), but browsers are refused by the API and the site cannot call it. Both values are stable for the life of the stack.
 
+### Optional: the CARTO basemap key
+
+The Map tab's dark base map comes from CARTO, which expects an API key. Set it as a `production` environment variable (not a secret: it ends up in the public JavaScript bundle, so restrict it to the site's domain in the CARTO dashboard):
+
+```sh
+gh variable set CARTO_KEY --env production --repo "$REPO"   # prompts for the value
+```
+
+The deploy build passes it to Vite as `VITE_CARTO_KEY`. Without it the app uses the keyless tile URL, which is what dev and tests do. Never commit the key.
+
 ## 6. Confirm the alert email
 
 The first deploy makes AWS send "AWS Notification - Subscription Confirmation" to the alert address. Click the link. **The poller alarm sends nothing until the subscription is confirmed.** (Check: `aws sns list-subscriptions-by-topic --topic-arn <topic arn>` shows a `SubscriptionArn`, not `PendingConfirmation`.)
