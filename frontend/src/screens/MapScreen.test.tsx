@@ -130,9 +130,12 @@ describe('MapScreen', () => {
     // Tile errors show the retry button, and offline shows the offline banner.
     const active = box.querySelector('.frame:not(.hide)');
     const imgs = [...(active?.querySelectorAll('img.radar') ?? [])];
-    act(() => {
-      imgs.forEach((img) => img.dispatchEvent(new Event('error')));
-    });
+    // Each tile retries once without CORS before it counts as failed, so it errors twice.
+    for (let i = 0; i < 2; i++) {
+      act(() => {
+        imgs.forEach((img) => img.dispatchEvent(new Event('error')));
+      });
+    }
     expect(box.querySelector('.mapstatus button.retry')?.textContent).toBe('Try again');
 
     setOnline(false);

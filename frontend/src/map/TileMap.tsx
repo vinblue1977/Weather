@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { pan, toPixel, visibleTiles, zoomBy, type Size, type View } from './geo';
 import { baseUrl, radarUrl } from './radar';
+import { RadarTile } from './RadarTile';
 
 /** CARTO key from the build (VITE_CARTO_KEY); empty in dev and tests, which use the keyless URL. */
 const CARTO_KEY = import.meta.env.VITE_CARTO_KEY;
@@ -97,16 +98,7 @@ export function TileMap({ view, onView, frames, current, marker, nonce, onCounts
             {tiles.map((t) => {
               const url = radarUrl(time, t.z, t.x, t.y);
               return (
-                <img
-                  key={`r${t.z}/${t.x}/${t.y}`}
-                  class="tile radar"
-                  alt=""
-                  draggable={false}
-                  src={url}
-                  style={{ left: `${t.left}px`, top: `${t.top}px` }}
-                  onLoad={() => record(url, 'ok')}
-                  onError={() => record(url, 'err')}
-                />
+                <RadarTile key={url} url={url} left={t.left} top={t.top} onOk={() => record(url, 'ok')} onErr={() => record(url, 'err')} />
               );
             })}
           </div>
