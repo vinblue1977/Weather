@@ -198,6 +198,7 @@ def test_content_security_policy_and_security_headers() -> None:
         assert csp["connect-src"][0] == "'self'"
         assert sorted(csp["connect-src"][1:]) == [
             "https://api.open-meteo.com",
+            "https://api.weather.gov",
             "https://api.zippopotam.us",
             "https://geocoding-api.open-meteo.com",
         ]

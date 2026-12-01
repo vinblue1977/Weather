@@ -19,6 +19,8 @@ const SCREENS: Record<string, Screen> = {
 /** The path part of a hash, without any `?query`. */
 function pathOf(hash: string): string {
   const h = hash.split('?')[0] ?? '';
+  // Push notifications open `/#alerts` (backend/alerts/message.py); the app's own links are `#/alerts`.
+  if (h === '#alerts') return '#/alerts';
   return h === '' || h === '#' ? '#/' : h.length > 2 && h.endsWith('/') ? h.slice(0, -1) : h;
 }
 

@@ -24,6 +24,9 @@ describe('screenFor', () => {
     expect(screenFor('#/cities/')).toBe('cities');
     expect(screenFor('#/cities/add')).toBe('add');
     expect(screenFor('#/settings')).toBe('settings');
+    // A tapped push notification opens `/#alerts`.
+    expect(screenFor('#alerts')).toBe('alerts');
+    expect(activeTab('#alerts')).toBe('#/alerts');
     expect(screenFor('#/map?layer=snow')).toBe('map');
     expect(screenFor('#/mapping')).toBe('today');
     expect(screenFor('#/cities/addition')).toBe('today');
