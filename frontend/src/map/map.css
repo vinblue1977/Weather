@@ -2,7 +2,7 @@
 .tmap { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
 .tmap:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .tile { position: absolute; width: 256px; height: 256px; max-width: none; pointer-events: none; }
-.tile.radar { opacity: .75; }
+.tile.radar { opacity: .85; }
 .pin { position: absolute; transform: translate(-6px, -6px); pointer-events: none; display: flex; align-items: center; gap: 6px; font-size: 0.75rem; font-weight: 600; white-space: nowrap; text-shadow: 0 0 4px #000, 0 0 2px #000; }
 .pin i { width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 3px solid var(--bg); box-sizing: content-box; margin: -3px; flex: none; }
 .zoom { position: absolute; right: 12px; top: 12px; display: flex; flex-direction: column; gap: 6px; }
@@ -18,6 +18,8 @@
 .scrub .tl { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--mute); margin-top: 4px; }
 .leg { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; font-size: 0.75rem; color: var(--ink-2); }
 .leg i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; }
+/* Swatches approximate the NOAA tile colours (matched by eye against rendered tiles; the service publishes no usable legend). */
+.leg .l0 { background: #7c93cf; }
 .leg .l1 { background: #2e9e5b; }
 .leg .l2 { background: #c9d84a; }
 .leg .l3 { background: #f2a33a; }
