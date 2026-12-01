@@ -1,16 +1,33 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import source from '../public/sw.js?raw';
+import { stampWorker } from './swManifest';
 
 type Handler = (event: unknown) => void;
 
-/** Runs the real service worker file against a fake worker scope and returns what it registered. */
-function load() {
+/** Runs the real service worker file against a fake worker scope and returns what it registered. `stamped` is what the build writes in. */
+function load(stamped?: { id: string; paths: string[] }) {
   const handlers = new Map<string, Handler>();
   const shown: { title: string; options: Record<string, unknown> }[] = [];
   const windows: { focus: ReturnType<typeof vi.fn>; navigate: ReturnType<typeof vi.fn> }[] = [];
   const openWindow = vi.fn().mockResolvedValue(null);
+  const store = new Map<string, Map<string, string>>();
+  const caches = {
+    keys: vi.fn(async () => [...store.keys()]),
+    delete: vi.fn(async (name: string) => store.delete(name)),
+    open: vi.fn(async (name: string) => {
+      const entries = store.get(name) ?? new Map<string, string>();
+      store.set(name, entries);
+      return { addAll: vi.fn(async (reqs: Request[]) => reqs.forEach((r) => entries.set(new URL(r.url, 'https://site.test').pathname, 'cached'))) };
+    }),
+    match: vi.fn(async (path: string, opts: { cacheName: string }) => {
+      const hit = store.get(opts.cacheName)?.get(path);
+      return hit === undefined ? undefined : new Response(`${hit}:${path}`);
+    }),
+  };
   const scope = {
+    caches,
+    location: { origin: 'https://site.test' },
     addEventListener: (type: string, fn: Handler) => void handlers.set(type, fn),
     skipWaiting: vi.fn(),
     clients: { claim: vi.fn().mockResolvedValue(undefined), matchAll: vi.fn(async () => windows), openWindow },
@@ -18,8 +35,8 @@ function load() {
   };
   // The file under test is our own, loaded as text so it can run against a fake `self`.
   // eslint-disable-next-line no-new-func
-  new Function('self', source)(scope);
-  return { handlers, shown, windows, openWindow, scope };
+  new Function('self', stamped ? stampWorker(source, stamped.id, stamped.paths) : source)(scope);
+  return { handlers, shown, windows, openWindow, scope, store };
 }
 
 /** Delivers a push and waits for the promise the worker handed to waitUntil. */
@@ -119,5 +136,77 @@ describe('service worker', () => {
     await expect(click(w, undefined)).resolves.toBeDefined();
     expect(win.focus).toHaveBeenCalled();
     expect(win.navigate).toHaveBeenCalledWith('/#/alerts');
+  });
+
+  it('has no fetch handler in an unstamped (dev) copy, so it only does push', () => {
+    expect(w.handlers.has('fetch')).toBe(false);
+  });
+});
+
+describe('service worker shell cache', () => {
+  const paths = ['/assets/app-1.js', '/assets/outfit-latin-400.woff2', '/index.html', '/manifest.webmanifest'];
+
+  // In a worker, `new Request('/x')` resolves against the worker's own address; Node needs it spelled out.
+  beforeEach(() => {
+    vi.stubGlobal('Request', class { readonly url: string; constructor(path: string) { this.url = new URL(path, 'https://site.test').href; } });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function lifecycle(w: ReturnType<typeof load>, type: 'install' | 'activate') {
+    const waits: Promise<unknown>[] = [];
+    w.handlers.get(type)?.({ waitUntil: (p: Promise<unknown>) => waits.push(p) });
+    await Promise.all(waits);
+  }
+  /** Sends a request through the fetch handler; resolves to the response promise, or null when the worker declined it. */
+  function request(w: ReturnType<typeof load>, url: string, init: { method?: string; mode?: string } = {}) {
+    let answer: Promise<Response> | null = null;
+    w.handlers.get('fetch')?.({
+      request: { url, method: init.method ?? 'GET', mode: init.mode ?? 'no-cors' },
+      respondWith: (p: Promise<Response>) => void (answer = p),
+    });
+    return answer as Promise<Response> | null;
+  }
+
+  it('keys the cache on the build and keeps only the current one on activate', async () => {
+    const w = load({ id: 'b2', paths });
+    w.store.set('shell-b1', new Map());
+    w.store.set('somebody-elses', new Map());
+    await lifecycle(w, 'install');
+    expect([...w.store.keys()].sort()).toEqual(['shell-b1', 'shell-b2', 'somebody-elses']);
+    expect([...(w.store.get('shell-b2')?.keys() ?? [])].sort()).toEqual(paths);
+    await lifecycle(w, 'activate');
+    expect([...w.store.keys()].sort()).toEqual(['shell-b2', 'somebody-elses']);
+    expect(w.scope.clients.claim).toHaveBeenCalled();
+    expect(w.scope.skipWaiting).toHaveBeenCalled();
+  });
+
+  it('serves a shell file from the cache, and the cached index for a navigation when the network is down', async () => {
+    const w = load({ id: 'b1', paths });
+    await lifecycle(w, 'install');
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
+    expect(await (await request(w, 'https://site.test/assets/app-1.js'))?.text()).toBe('cached:/assets/app-1.js');
+    expect(await (await request(w, 'https://site.test/', { mode: 'navigate' }))?.text()).toBe('cached:/index.html');
+  });
+
+  it('never answers data: other origins, non-GET and unlisted paths go straight to the network', async () => {
+    const w = load({ id: 'b1', paths });
+    await lifecycle(w, 'install');
+    const urls = [
+      'https://api.open-meteo.com/v1/forecast?latitude=1',
+      'https://api.weather.gov/alerts/active?point=1,2',
+      'https://tilecache.rainviewer.com/v2/radar/1/256/1/1/1/2_1.png',
+      'https://abc.lambda-url.us-east-1.on.aws/settings',
+      'https://site.test/assets/not-in-the-list.js',
+      'https://site.test/sw.js',
+    ];
+    for (const url of urls) expect(request(w, url)).toBeNull();
+    expect(request(w, 'https://site.test/assets/app-1.js', { method: 'POST' })).toBeNull();
+    expect(request(w, 'https://other.test/', { mode: 'navigate' })).toBeNull();
+  });
+
+  it('only ever writes the build-time shell list to a cache (no runtime caching of responses)', () => {
+    expect(source).not.toMatch(/\.put\(|cache\.add\(/);
+    expect(source.match(/addAll\(/g)).toHaveLength(1);
+    expect(source).not.toMatch(/https?:\/\//);
   });
 });

@@ -50,6 +50,21 @@ describe('startRefresh', () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
+  it('refreshes when the network comes back (only while visible), and stops listening on stop', () => {
+    const online: { fire: (() => void) | null } = { fire: null };
+    const win = { addEventListener: (_t: 'online', fn: () => void) => void (online.fire = fn), removeEventListener: () => void (online.fire = null) };
+    const run = vi.fn();
+    const { doc } = fakeDoc();
+    const stop = startRefresh(run, doc, REFRESH_MS, win);
+    online.fire?.();
+    expect(run).toHaveBeenCalledTimes(2);
+    doc.visibilityState = 'hidden';
+    online.fire?.();
+    expect(run).toHaveBeenCalledTimes(2);
+    stop();
+    expect(online.fire).toBeNull();
+  });
+
   it('stops completely', () => {
     const run = vi.fn();
     const { doc, hasHandler } = fakeDoc();

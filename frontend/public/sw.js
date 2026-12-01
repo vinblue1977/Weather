@@ -1,6 +1,17 @@
-// Service worker: shows severe-weather notifications sent by the alert poller (backend/alerts/message.py).
-// It has no fetch handler and caches nothing; it exists only for Web Push. Plain JavaScript, served as-is at /sw.js.
+// Service worker: (1) shows severe-weather notifications sent by the alert poller (backend/alerts/message.py);
+// (2) keeps the app shell (index.html, hashed JS/CSS, the bundled font, icons, manifest) so the app opens offline.
+// It never caches data: no weather, alert, API or map-tile response goes through it (the app keeps its last good
+// data itself, in localStorage). Plain JavaScript, served as-is at /sw.js, no-cache at the CDN.
 // Payload: {title, body, tag, url, kind: new|upgrade|update|cancel, severity}. Wording comes from the server; it is shown unchanged.
+
+// Stamped by the Vite build (frontend/vite.config.ts, src/swManifest.ts): a hash of the built files and their paths.
+// Left as 'dev' and empty in `npm run dev`, where the worker only does push.
+const BUILD = 'dev';
+const PRECACHE = [];
+const CACHE_PREFIX = 'shell-';
+const CACHE = CACHE_PREFIX + BUILD;
+const SHELL = new Set(PRECACHE);
+const INDEX = '/index.html';
 
 const FALLBACK_TITLE = 'Weather alert';
 const ICON = '/icon-192.png';
@@ -39,8 +50,44 @@ function readPayload(event) {
   }
 }
 
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+// A new worker takes over at once. The page already open keeps running its old script until the next launch (no
+// "update available" prompt); the old hashed files stay on the CDN until the following deploy.
+self.addEventListener('install', (event) => {
+  if (SHELL.size > 0) {
+    // `reload` skips the browser's HTTP cache, so the shell is never assembled from files of two builds.
+    event.waitUntil(self.caches.open(CACHE).then((cache) => cache.addAll(PRECACHE.map((path) => new Request(path, { cache: 'reload' })))));
+  }
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    (async () => {
+      // Every earlier build's shell goes; nothing else is ever stored by this worker.
+      for (const name of await self.caches.keys()) {
+        if (name.startsWith(CACHE_PREFIX) && name !== CACHE) await self.caches.delete(name);
+      }
+      await self.clients.claim();
+    })(),
+  );
+});
+
+// Only same-origin GETs for the shell are answered. Everything else (weather, alerts, the device API, radar tiles,
+// all cross-origin) is left alone and goes to the network as if there were no worker.
+if (SHELL.size > 0) {
+  self.addEventListener('fetch', (event) => {
+    const request = event.request;
+    if (request.method !== 'GET') return;
+    const url = new URL(request.url);
+    if (url.origin !== self.location.origin) return;
+    if (request.mode === 'navigate') {
+      // Online: the live page. Offline: the cached shell, whose script then shows the last saved data.
+      event.respondWith(fetch(request).catch(async () => (await self.caches.match(INDEX, { cacheName: CACHE })) || Response.error()));
+    } else if (SHELL.has(url.pathname)) {
+      event.respondWith(self.caches.match(url.pathname, { cacheName: CACHE }).then((hit) => hit || fetch(request)));
+    }
+  });
+}
 
 self.addEventListener('push', (event) => {
   const { title, options } = describe(readPayload(event));

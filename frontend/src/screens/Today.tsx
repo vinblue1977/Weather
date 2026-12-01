@@ -4,7 +4,9 @@ import { Header } from '../components/Header';
 import { Loading, RetryCard } from '../components/Status';
 import { ForecastDay } from '../components/ForecastDay';
 import { TempChart, type Metric } from '../components/TempChart';
-import { useActiveAlerts, useCities, useForecasts } from '../hooks';
+import { OfflineNotice } from '../components/OfflineNotice';
+import { useActiveAlerts, useCities, useForecasts, useOnline } from '../hooks';
+import { alertsOfflineText, offlineText } from '../offlineCache';
 import { describeCode } from '../weather/codes';
 import { chips, headline, tiles, tonightTip, tempRange } from '../weather/summary';
 import type { Forecast } from '../weather/types';
@@ -50,12 +52,18 @@ function CityToday({ city }: { city: City }) {
   const { data, failed, stale, retry } = useForecasts([city]);
   const alerts = useActiveAlerts(useMemo(() => [city], [city.id]));
   const f = data[city.id];
+  const online = useOnline();
   const [metric, setMetric] = useState<Metric>('temp');
   return (
     <>
       <Header left={<Menu />} title={city.name} sub={f ? `Updated ${updated(f.fetchedAt)}${stale[city.id] ? " · Couldn't refresh" : ''}` : undefined} right={<Plus />} />
+      {f && stale[city.id] ? (
+        <OfflineNotice text={offlineText(online, f.fetchedAt, Date.now())} />
+      ) : alerts.failed ? (
+        <OfflineNotice text={alertsOfflineText(online, alerts.checkedAt, Date.now())} />
+      ) : null}
       <AlertBanner alerts={alerts.byCity[city.id]} />
-      {f ? <Body key={city.id} f={f} metric={metric} setMetric={setMetric} /> : failed[city.id] ? <RetryCard onRetry={retry} /> : <Loading what="forecast" />}
+      {f ? <Body key={city.id} f={f} metric={metric} setMetric={setMetric} /> : failed[city.id] ? <RetryCard onRetry={retry} online={online} /> : <Loading what="forecast" />}
     </>
   );
 }

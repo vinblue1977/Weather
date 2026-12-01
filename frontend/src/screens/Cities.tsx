@@ -3,12 +3,14 @@ import { useEffect, useState } from 'preact/hooks';
 import { cityLabel, MAX_CITIES, type City } from '../cities';
 import { cityStore } from '../data';
 import { Header } from '../components/Header';
-import { useCities, useForecasts } from '../hooks';
+import { OfflineNotice } from '../components/OfflineNotice';
+import { useCities, useForecasts, useOnline } from '../hooks';
+import { offlineText } from '../offlineCache';
 import { describeCode } from '../weather/codes';
 import { isUsLatLon } from '../weather/validate';
 import type { Forecast } from '../weather/types';
 
-function Row({ city, f, failed, editing, first, last, onRetry }: { city: City; f?: Forecast; failed: boolean; editing: boolean; first: boolean; last: boolean; onRetry: () => void }) {
+function Row({ city, f, failed, online, editing, first, last, onRetry }: { city: City; f?: Forecast; failed: boolean; online: boolean; editing: boolean; first: boolean; last: boolean; onRetry: () => void }) {
   const cond = f ? describeCode(f.current.code, f.current.isDay) : null;
   const today = f?.days[0];
   const kind = cond?.kind ?? 'cloud';
@@ -29,7 +31,7 @@ function Row({ city, f, failed, editing, first, last, onRetry }: { city: City; f
         <span class="who">
           <span class="nm">{cityLabel(city)}</span>
           <span class="ds">
-            {cond ? `${cond.label}${today ? ` · H ${Math.round(today.hi)}° L ${Math.round(today.lo)}°` : ''}` : failed ? 'Could not load' : 'Loading…'}
+            {cond ? `${cond.label}${today ? ` · H ${Math.round(today.hi)}° L ${Math.round(today.lo)}°` : ''}` : failed ? (online ? 'Could not load' : 'Offline') : 'Loading…'}
           </span>
         </span>
         <span class="big">{f ? `${Math.round(f.current.temp)}°` : '–'}</span>
@@ -42,7 +44,9 @@ function Row({ city, f, failed, editing, first, last, onRetry }: { city: City; f
 
 export function Cities() {
   const { cities } = useCities();
-  const { data, failed, retry } = useForecasts(cities);
+  const { data, failed, stale, retry } = useForecasts(cities);
+  const online = useOnline();
+  const staleTimes = cities.filter((c) => stale[c.id]).flatMap((c) => data[c.id]?.fetchedAt ?? []);
   const [editing, setEditing] = useState(false);
   const [note, setNote] = useState('');
   // Leaving edit mode when the list empties keeps the Done button and later rows consistent.
@@ -75,9 +79,10 @@ export function Cities() {
       />
       <a class="search" href="#/cities/add"><span aria-hidden="true">🔍</span> Search city or ZIP code</a>
       <button type="button" class="loc" onClick={locate}><span aria-hidden="true">◎</span> Use my current location</button>
+      {staleTimes.length > 0 ? <OfflineNotice text={offlineText(online, Math.min(...staleTimes), Date.now())} /> : null}
       {note ? <p class="hint" role="status">{note}</p> : null}
       {cities.map((c, i) => (
-        <Row city={c} f={data[c.id]} failed={failed[c.id] === true} editing={editing} first={i === 0} last={i === cities.length - 1} onRetry={retry} />
+        <Row city={c} f={data[c.id]} failed={failed[c.id] === true} online={online} editing={editing} first={i === 0} last={i === cities.length - 1} onRetry={retry} />
       ))}
       {cities.length === 0 ? <p class="hint">No cities yet. Search above to add your first.</p> : <p class="hint">{editing ? 'Use ▲ ▼ to reorder, ✕ to remove' : 'Tap a city to see its forecast'}</p>}
     </>
