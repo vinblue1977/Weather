@@ -64,6 +64,29 @@ export function peakWindDir(hours: Hour[]): number | null {
   return best?.dir ?? null;
 }
 
+/** One item of the Today sub-line. `key` says which item it is, so narrow screens can drop the least important first. */
+export interface Fact {
+  key: 'label' | 'feels' | 'hi' | 'lo';
+  /** Dim words such as "Feels like" or "H"; empty for the bare condition word. */
+  label: string;
+  /** The figure, shown bright; empty for the condition word, which is all label. */
+  value: string;
+}
+
+const deg = (n: number) => `${Math.round(n)}°`;
+
+/** The sub-line under the headline, most important last: condition, feels like, high, low. High and low are left out until the day is known. */
+export function summaryFacts(condition: string, feels: number, today?: { hi: number; lo: number }): Fact[] {
+  const facts: Fact[] = [
+    { key: 'label', label: condition, value: '' },
+    { key: 'feels', label: 'Feels like', value: deg(feels) },
+  ];
+  if (today) {
+    facts.push({ key: 'hi', label: 'H', value: deg(today.hi) }, { key: 'lo', label: 'L', value: deg(today.lo) });
+  }
+  return facts;
+}
+
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export function weekday(date: string): string {
