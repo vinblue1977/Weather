@@ -114,8 +114,8 @@ export function TempChart({ hours, metric }: { hours: Hour[]; metric: Metric }) 
   const marks = [...new Set([0, iMax, iMin, win.length - 1])];
   
 
-  const fTop = labelUnits(14, scale, px);
-  const fTick = labelUnits(13, scale, px);
+  const fTop = labelUnits(12, scale, px);
+  const fTick = labelUnits(11, scale, px);
   const stride = tickStride(fTick, step);
   const ticks = win.map((_, i) => i).filter((i) => i % stride === 0);
   return (
