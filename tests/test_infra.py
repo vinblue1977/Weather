@@ -197,6 +197,7 @@ def test_content_security_policy_and_security_headers() -> None:
         assert csp["img-src"] == [
             "'self'",
             "data:",
+            "blob:",
             "https://mapservices.weather.noaa.gov",
             "https://basemaps.cartocdn.com",
         ]

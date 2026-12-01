@@ -29,6 +29,9 @@ CONNECT_HOSTS = (
 # Extension point for later features: add the host here and update the CSP test in tests/test_infra.py together.
 # Map tiles are plain <img> loads, so they need img-src only: NOAA/NWS radar (WMS) and CARTO Dark Matter base map.
 # The map is built in the app (no library from a CDN), so script-src and style-src stay 'self'.
+# img-src also allows the `blob:` scheme, a deliberate widening: the recoloured radar tiles (frontend/src/map/RadarTile.tsx) are
+# in-memory images made by the app itself. Without it the browser blocks them and the plain NOAA tile shows. script-src, style-src
+# and connect-src stay 'self'/listed hosts, so this adds almost no exposure; tests/test_infra.py pins the list.
 IMG_HOSTS: tuple[str, ...] = (
     "https://mapservices.weather.noaa.gov",
     "https://basemaps.cartocdn.com",
@@ -61,7 +64,7 @@ def content_security_policy(api_origin: str | None) -> str:
             "script-src 'self'",
             "style-src 'self'",
             "font-src 'self'",
-            "img-src " + " ".join(["'self'", "data:", *IMG_HOSTS]),
+            "img-src " + " ".join(["'self'", "data:", "blob:", *IMG_HOSTS]),
             "connect-src " + " ".join(connect),
             "manifest-src 'self'",
             "object-src 'none'",

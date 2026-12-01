@@ -24,4 +24,4 @@ The app is US-only. The Map tab shows radar over a dark basemap, both from free 
 
 ## Content Security Policy
 
-Allow only the tile hosts the Map tab uses, in `img-src` for raster tiles. Add nothing broader. Vector tiles would also need `connect-src`, which is another reason to stay with raster.
+Allow only the tile hosts the Map tab uses, in `img-src` for raster tiles, plus the `blob:` scheme: `RadarTile` recolours weak echoes in a canvas and shows the result as a `blob:` image, and without `blob:` the browser blocks it (the plain tile shows instead, with only a console error). Add nothing else broader. Vector tiles would also need `connect-src`, which is another reason to stay with raster.
