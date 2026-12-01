@@ -2,13 +2,14 @@ import type { City } from '../cities';
 import { AlertBanner } from '../components/AlertBanner';
 import { Header } from '../components/Header';
 import { Loading, RetryCard } from '../components/Status';
+import { Facts } from '../components/Facts';
 import { ForecastDay } from '../components/ForecastDay';
 import { TempChart, type Metric } from '../components/TempChart';
 import { OfflineNotice } from '../components/OfflineNotice';
 import { useActiveAlerts, useCities, useForecasts, useOnline } from '../hooks';
 import { alertsOfflineText, offlineText } from '../offlineCache';
 import { describeCode } from '../weather/codes';
-import { chips, headline, tiles, tonightTip, tempRange } from '../weather/summary';
+import { chips, headline, tiles, summaryFacts, tonightTip, tempRange } from '../weather/summary';
 import type { Forecast } from '../weather/types';
 import { cityStore } from '../data';
 import { useMemo, useState } from 'preact/hooks';
@@ -79,16 +80,14 @@ function Body({ f, metric, setMetric }: { f: Forecast; metric: Metric; setMetric
   return (
     <>
       <section class="now">
-        <div>
-          <div class="t">{Math.round(f.current.temp)}<sup>°F</sup></div>
-          <div class="cond">
-            {headline(f.current, f.hours)}
-            <small>
-              {cond.label} · Feels like {Math.round(f.current.feels)}°{today ? ` · H ${Math.round(today.hi)}° L ${Math.round(today.lo)}°` : ''}
-            </small>
+        <div class="nowrow">
+          <div>
+            <div class="t">{Math.round(f.current.temp)}<sup>°F</sup></div>
+            <div class="cond">{headline(f.current, f.hours)}</div>
           </div>
+          <div class="icon" aria-hidden="true">{cond.emoji}</div>
         </div>
-        <div class="icon" aria-hidden="true">{cond.emoji}</div>
+        <Facts facts={summaryFacts(cond.label, f.current.feels, today)} />
       </section>
 
       <section class="card">
