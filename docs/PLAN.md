@@ -53,7 +53,7 @@ Each PR: `/code-review` locally first (user's rule), `make check`, push, convent
 ## Open assumptions (will confirm when bootstrapping)
 No login (device-based); repo name `Weather`/visibility; AWS region us-east-2 as in the model repo.
 
-## Status (updated 2026-12-01)
+## Status (updated 2026-12-01, later)
 
 ### Built and deployed (all merged to `main`)
 - **#1 to #7:** bootstrap and CI, forecast and saved cities, static hosting (private S3 + CloudFront, CSP), backend (alert poller, push, device API), deploy pipeline (GitHub OIDC, smoke test, daily access check).
@@ -63,6 +63,12 @@ No login (device-based); repo name `Weather`/visibility; AWS region us-east-2 as
 - **#13:** app icon changed to an amber lightning bolt.
 - **#14:** the poller's timing tests made deterministic (a flaky CI failure).
 - **#15:** larger text, pure black theme, bolt icon on black, no double-tap zoom.
+- **#16:** this plan's status section.
+- **#17:** text sizes back to the original except the 10-day forecast and the Tonight's tip card.
+- **#18:** tap a forecast day to expand its hourly chart and details (the forecast request now covers all 10 days of hourly data, about 5x larger; the home screen still uses the next 48 hours).
+- **#19:** the Today sub-line is one line: spaced items, dim words, bright figures, dot dividers (`Facts` component, `--dot` token).
+- **#20:** offline access (`docs/offline.md`): the service worker caches the app shell in a versioned cache, and the last forecast per saved city and the last alerts are kept in localStorage for up to 24 hours with an "Offline. Showing data from ..." banner and "Alerts could not be checked". The service worker never caches data or map tiles.
+- **#21:** the same spaced facts line in the Cities rows.
 
 ### Decisions since the first plan
 - **US only.** Radar is the NWS MRMS WMS (free, no key, US coverage). RainViewer was rejected: free tier is personal and educational use only. Terms for the NWS WMS endpoints and for CARTO were not confirmed in writing.
@@ -74,17 +80,17 @@ No login (device-based); repo name `Weather`/visibility; AWS region us-east-2 as
 
 ### Open items
 - **Push alerts are off in the deployed app.** `VAPID_PUBLIC_KEY` is not set, because the public key was lost and `aws login` was not possible. When ready: sign in with `aws login`, derive the public key from the private key in SSM (print only the public half), run `gh variable set VAPID_PUBLIC_KEY --env production`, then `gh workflow run ci.yml --ref main`. Rotating the pair is the fallback; no subscriptions exist yet.
-- **Not tested on a real phone:** the Map, push delivery, the double-tap zoom fix and the black icon.
+- **Not tested on a real phone:** the Map, push delivery, offline mode (airplane-mode steps in `docs/offline.md`), the tappable forecast days, the one-line summary, the double-tap zoom fix and the black icon.
 - **Untracked in the main checkout:** `uv.lock` and `scripts/setup_github_env.sh`. Commit them in their own reviewed PR, or delete them.
-- **In flight:** the type-scale follow-up (restore original sizes except the forecast and tip), reviewed locally, then pushed as its own PR.
+- **In flight:** Map search (search a US city or ZIP on the Map, with an "Add to my cities" action): built and reviewed locally, review fixes in progress, then pushed as its own PR.
 
 ### Not built, decide or schedule
-- **Map:** Rain/Snow/Wind/Alerts toggles, "Search the map" box, pinch zoom, component tests for the map screens.
+- **Map:** Rain/Snow/Wind/Alerts toggles (radar already shows rain and snow together), pinch zoom, component tests for the map screens.
 - **Alerts:** an Earlier/history section (needs a backend endpoint to store history).
 - **Settings:** a Units section (low value for a US-only app).
 - **Privacy:** a "delete my data" button that removes the device and its cities from the server. Turning alerts off today removes only the push subscription; the rest expires after 90 days.
-- **Polish:** offline shell, component tests (needs jsdom as a new dev dependency), real-device checks.
-- **Housekeeping:** a read-only free-tier and budget check, and removing the locked leftover agent worktree under `.claude/worktrees`.
+- **Polish:** component tests (needs jsdom as a new dev dependency), real-device checks.
+- **Housekeeping:** a read-only free-tier and budget check (needs an AWS sign-in), and removing leftover agent worktrees under `.claude/worktrees`.
 
 ### Working rules learned
 - One code PR at a time; prepare the next in a worktree, commit locally, push when the first merges. Docs-only PRs are allowed alongside.
@@ -92,3 +98,6 @@ No login (device-based); repo name `Weather`/visibility; AWS region us-east-2 as
 - Lint workflow files with actionlint before pushing.
 - Merges made with `GITHUB_TOKEN` skip the push run; if a PR merges without one, run `gh workflow run ci.yml --ref main`.
 - Timing tests use fake clocks or events, never wall-clock sleeps.
+- Check `git status` after `git rebase` before running checks or reviews: a conflicted rebase leaves a half-merged tree.
+- A merge that needs the branch to be up to date waits until `gh pr update-branch <n>` is run; do it as soon as another PR merges.
+- The playwright-iphone browser is shared between agents: take the screenshot right after navigating and check the page URL.
