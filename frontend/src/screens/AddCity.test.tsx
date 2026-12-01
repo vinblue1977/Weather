@@ -1,0 +1,131 @@
+// @vitest-environment jsdom
+import { render, type ComponentChildren } from 'preact';
+import { act } from 'preact/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { MAX_CITIES } from '../cities';
+import * as data from '../data';
+import { SEARCH_DEBOUNCE_MS } from '../placeSearch';
+import type { Place } from '../weather/types';
+import { AddCity } from './AddCity';
+
+const raleigh: Place = { name: 'Raleigh', state: 'NC', stateName: 'North Carolina', county: 'Wake', lat: 35.7721, lon: -78.6386 };
+const durham: Place = { name: 'Durham', state: 'NC', stateName: 'North Carolina', county: 'Durham', lat: 35.994, lon: -78.8986 };
+
+let box: HTMLDivElement;
+
+function mount(node: ComponentChildren) {
+  act(() => {
+    render(node, box);
+  });
+}
+
+function resetStores() {
+  for (const c of [...data.cityStore.get().cities]) data.cityStore.remove(c.id);
+  localStorage.clear();
+}
+
+function typeSearch(text: string) {
+  const input = box.querySelector('input[type="search"]') as HTMLInputElement | null;
+  if (!input) throw new Error('Search input missing');
+  act(() => {
+    input.value = text;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  resetStores();
+  box = document.createElement('div');
+  document.body.appendChild(box);
+});
+
+afterEach(() => {
+  act(() => {
+    render(null, box);
+  });
+  box.remove();
+  resetStores();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+describe('AddCity', () => {
+  it('searches places, adds one to cityStore, and marks it saved', async () => {
+    vi.spyOn(data, 'findPlaces').mockResolvedValue([raleigh, durham]);
+    mount(<AddCity />);
+
+    typeSearch('Ral');
+    expect(box.textContent).toContain('Searching');
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+    });
+
+    const addRaleigh = box.querySelector('button[aria-label="Add Raleigh"]') as HTMLButtonElement | null;
+    expect(addRaleigh).not.toBeNull();
+
+    act(() => {
+      addRaleigh?.click();
+    });
+
+    expect(data.cityStore.has(raleigh.lat, raleigh.lon)).toBe(true);
+    expect(box.querySelector('button[aria-label="Add Raleigh"]')).toBeNull();
+    expect(box.querySelector('[aria-label="Saved"]')).not.toBeNull();
+
+    // Clear button resets the search text and results.
+    const clear = box.querySelector('button.clear') as HTMLButtonElement | null;
+    act(() => {
+      clear?.click();
+    });
+    expect((box.querySelector('input[type="search"]') as HTMLInputElement).value).toBe('');
+    expect(box.querySelectorAll('.row.res')).toHaveLength(0);
+  });
+
+  it('shows empty matches message and error retry card', async () => {
+    const findSpy = vi
+      .spyOn(data, 'findPlaces')
+      .mockRejectedValueOnce(new Error('network'))
+      .mockResolvedValueOnce([]);
+    mount(<AddCity />);
+
+    typeSearch('27601');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+    });
+
+    const alert = box.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('Search took a coffee break');
+    const retry = alert?.querySelector('button') as HTMLButtonElement | null;
+    act(() => {
+      retry?.click();
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+    });
+    expect(findSpy).toHaveBeenCalledTimes(2);
+    expect(box.textContent).toContain('No US matches');
+  });
+
+  it('shows the full-list hint and status note when MAX_CITIES are saved', async () => {
+    for (let i = 0; i < MAX_CITIES; i++) {
+      data.cityStore.add({ name: `City ${i}`, state: 'TX', lat: 30 + i * 0.2, lon: -97 - i * 0.2 });
+    }
+    vi.spyOn(data, 'findPlaces').mockResolvedValue([raleigh]);
+    mount(<AddCity />);
+
+    expect(box.textContent).toContain('list is full');
+    typeSearch('Raleigh');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+    });
+
+    const add = box.querySelector('button[aria-label="Add Raleigh"]') as HTMLButtonElement | null;
+    act(() => {
+      add?.click();
+    });
+    expect(box.querySelector('[role="status"]')?.textContent).toContain(`You can save up to ${MAX_CITIES} cities`);
+  });
+});
