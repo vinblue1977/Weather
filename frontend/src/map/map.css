@@ -23,3 +23,5 @@
 .leg .l3 { background: #f2a33a; }
 .leg .l4 { background: #e5484d; }
 .hint.attr { font-size: 11.5px; }
+
+.frame.hide { opacity: 0; visibility: hidden; }

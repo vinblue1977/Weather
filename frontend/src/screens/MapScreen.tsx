@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 import { cityLabel, type City } from '../cities';
 import { Header } from '../components/Header';
 import { cityStore } from '../data';
 import { useCities } from '../hooks';
 import { zoomBy, type View } from '../map/geo';
-import { ATTRIBUTION, frameLabel, frameOffsets, frameTime, radarStatus, STATUS_TEXT } from '../map/radar';
+import { ATTRIBUTION, frameLabel, frameOffsets, frameTime, inRadarCoverage, needsRefresh, radarStatus, REFRESH_MS, STATUS_TEXT } from '../map/radar';
 import { TileMap, type TileCounts } from '../map/TileMap';
 import '../map/map.css';
 
@@ -38,7 +38,7 @@ export function MapScreen() {
   const [cityId, setCityId] = useState<string | null>(() => cityStore.selected()?.id ?? null);
   const city = cities.find((c) => c.id === cityId) ?? cityStore.selected();
   const [view, setView] = useState<View>(() => viewFor(city));
-  const [now] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.now());
   const offsets = useMemo(frameOffsets, []);
   const frames = useMemo(() => offsets.map((o) => frameTime(now, o)), [offsets, now]);
   const [index, setIndex] = useState(offsets.length - 1);
@@ -47,22 +47,45 @@ export function MapScreen() {
   const [counts, setCounts] = useState<TileCounts>({ loaded: 0, failed: 0, total: 0 });
   const online = useOnline();
 
+  // The newest frames move on every 5 minutes: recompute on a timer and when the app comes back to the foreground.
+  useEffect(() => {
+    const tick = () => setNow((t) => (needsRefresh(t, Date.now()) ? Date.now() : t));
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
+    const id = setInterval(tick, REFRESH_MS);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
+
   useEffect(() => {
     if (!playing) return;
     const id = setInterval(() => setIndex((i) => (i + 1) % offsets.length), PLAY_MS);
     return () => clearInterval(id);
   }, [playing, offsets.length]);
 
-  // Back online after an offline spell: try the radar again.
+  // Back online after an offline spell (not on mount): try the radar again.
+  const wasOnline = useRef(online);
   useEffect(() => {
-    if (online) setNonce((n) => n + 1);
+    if (online && !wasOnline.current) setNonce((n) => n + 1);
+    wasOnline.current = online;
   }, [online]);
 
   const pick = (c: City) => {
     setCityId(c.id);
     setView(viewFor(c));
   };
-  const status = radarStatus({ online, ...counts });
+  const covered = inRadarCoverage(view.lat, view.lon);
+  const raw = radarStatus({ online, covered, ...counts });
+  // The loading banner is for the first load only: later frame changes would flash it (and re-announce it).
+  const [loadedOnce, setLoadedOnce] = useState(false);
+  useEffect(() => {
+    if (raw === 'ready') setLoadedOnce(true);
+  }, [raw]);
+  const status = raw === 'loading' && loadedOnce ? 'ready' : raw;
   const offset = offsets[index] ?? 0;
 
   return (
@@ -71,7 +94,7 @@ export function MapScreen() {
       {cities.length > 1 && (
         <div class="seg-tabs scroll" role="group" aria-label="City">
           {cities.map((c) => (
-            <button type="button" class={c.id === city?.id ? 'on' : ''} aria-pressed={c.id === city?.id} onClick={() => pick(c)}>
+            <button type="button" key={c.id} class={c.id === city?.id ? 'on' : ''} aria-pressed={c.id === city?.id} onClick={() => pick(c)}>
               {c.name}
             </button>
           ))}
@@ -92,7 +115,7 @@ export function MapScreen() {
           <button type="button" aria-label="Zoom out" onClick={() => setView((v) => zoomBy(v, -1))}>−</button>
         </div>
         {status !== 'ready' && (
-          <div class={`mapstatus ${status === 'error' || status === 'offline' ? 'bad' : ''}`} role={status === 'loading' ? 'status' : 'alert'}>
+          <div class={`mapstatus ${status === 'error' || status === 'offline' || status === 'uncovered' ? 'bad' : ''}`} role={status === 'loading' ? 'status' : 'alert'}>
             {STATUS_TEXT[status]}
             {(status === 'error' || status === 'partial') && (
               <button type="button" class="mini retry" onClick={() => setNonce((n) => n + 1)}>Try again</button>

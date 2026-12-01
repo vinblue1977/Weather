@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { baseUrl, frameLabel, frameOffsets, frameTime, radarStatus, radarUrl } from './radar';
+import { baseUrl, frameLabel, frameOffsets, frameTime, inRadarCoverage, needsRefresh, radarStatus, radarUrl } from './radar';
 
 describe('frames', () => {
   it('lists twelve frames, oldest first, ending at now', () => {
@@ -54,10 +54,38 @@ describe('frameLabel', () => {
   });
 });
 
+describe('inRadarCoverage', () => {
+  it('covers the US and territories', () => {
+    expect(inRadarCoverage(35.78, -78.64)).toBe(true); // Raleigh
+    expect(inRadarCoverage(61.2, -149.9)).toBe(true); // Anchorage
+    expect(inRadarCoverage(21.3, -157.9)).toBe(true); // Honolulu
+    expect(inRadarCoverage(18.4, -66.1)).toBe(true); // San Juan
+    expect(inRadarCoverage(13.4, 144.8)).toBe(true); // Guam
+  });
+  it('rejects places outside it', () => {
+    expect(inRadarCoverage(51.5, -0.1)).toBe(false); // London
+    expect(inRadarCoverage(19.4, -99.1)).toBe(false); // Mexico City
+    expect(inRadarCoverage(0, 0)).toBe(false);
+    expect(inRadarCoverage(60, -100)).toBe(false); // northern Canada
+  });
+});
+
+describe('needsRefresh', () => {
+  it('is true after five minutes', () => {
+    expect(needsRefresh(0, 4 * 60_000)).toBe(false);
+    expect(needsRefresh(0, 5 * 60_000)).toBe(true);
+  });
+});
+
 describe('radarStatus', () => {
   const on = { online: true };
   it('reports offline first', () => {
     expect(radarStatus({ online: false, loaded: 5, failed: 0, total: 5 })).toBe('offline');
+  });
+  it('says so when the view is outside radar coverage, with no retry-worthy error', () => {
+    expect(radarStatus({ online: true, loaded: 0, failed: 6, total: 6, covered: false })).toBe('uncovered');
+    expect(radarStatus({ online: false, loaded: 0, failed: 0, total: 0, covered: false })).toBe('uncovered');
+    expect(radarStatus({ online: true, loaded: 6, failed: 0, total: 6, covered: true })).toBe('ready');
   });
   it('tracks loading, ready, partial and error', () => {
     expect(radarStatus({ ...on, loaded: 0, failed: 0, total: 0 })).toBe('loading');

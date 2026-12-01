@@ -69,10 +69,32 @@ export function frameLabel(nowMs: number, offsetMin: number, locale?: string): s
   return `${offsetMin} min earlier · ${clock}`;
 }
 
-export type RadarStatus = 'loading' | 'ready' | 'partial' | 'error' | 'offline';
+/** Rough bounding boxes of the MRMS radar coverage: CONUS, Alaska, Hawaii, Puerto Rico and the Virgin Islands, Guam. */
+const COVERAGE: { south: number; north: number; west: number; east: number }[] = [
+  { south: 24, north: 50, west: -125, east: -66 },
+  { south: 51, north: 72, west: -170, east: -129 },
+  { south: 18, north: 23, west: -161, east: -154 },
+  { south: 17, north: 19, west: -68, east: -64 },
+  { south: 13, north: 14, west: 144, east: 145.5 },
+];
+
+/** True when radar exists for a point (rough boxes, so the edges are generous rather than exact). */
+export function inRadarCoverage(lat: number, lon: number): boolean {
+  return COVERAGE.some((b) => lat >= b.south && lat <= b.north && lon >= b.west && lon <= b.east);
+}
+
+/** How old the frame times may get before they are recomputed (the radar updates about every 5 minutes). */
+export const REFRESH_MS = STEP_MIN * 60_000;
+
+export function needsRefresh(lastMs: number, nowMs: number): boolean {
+  return nowMs - lastMs >= REFRESH_MS;
+}
+
+export type RadarStatus = 'loading' | 'ready' | 'partial' | 'error' | 'offline' | 'uncovered';
 
 /** What to tell the user, from how many radar tiles loaded or failed out of those on screen. */
-export function radarStatus(o: { online: boolean; loaded: number; failed: number; total: number }): RadarStatus {
+export function radarStatus(o: { online: boolean; loaded: number; failed: number; total: number; covered?: boolean }): RadarStatus {
+  if (o.covered === false) return 'uncovered';
   if (!o.online) return 'offline';
   if (o.total === 0) return 'loading';
   if (o.failed >= o.total) return 'error';
@@ -85,4 +107,5 @@ export const STATUS_TEXT: Record<Exclude<RadarStatus, 'ready'>, string> = {
   partial: 'Some radar tiles did not load.',
   error: 'Radar is unavailable right now.',
   offline: "You're offline. Radar needs a connection.",
+  uncovered: 'Radar covers the United States only.',
 };

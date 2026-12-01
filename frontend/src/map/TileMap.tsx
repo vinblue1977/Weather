@@ -4,7 +4,7 @@ import { pan, toPixel, visibleTiles, zoomBy, type Size, type View } from './geo'
 import { baseUrl, radarUrl } from './radar';
 
 /** CARTO key from the build (VITE_CARTO_KEY); empty in dev and tests, which use the keyless URL. */
-const CARTO_KEY = import.meta.env.VITE_CARTO_KEY as string | undefined;
+const CARTO_KEY = import.meta.env.VITE_CARTO_KEY;
 
 export interface TileCounts {
   loaded: number;
@@ -30,8 +30,11 @@ export function TileMap({ view, onView, frames, current, marker, nonce, onCounts
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Size>({ w: 360, h: 420 });
   const drag = useRef<{ x: number; y: number } | null>(null);
-  // Outcome per radar tile url, so panning (which keeps most tiles) does not lose the count.
-  const [results, setResults] = useState<Record<string, 'ok' | 'err'>>({});
+  // Outcome per radar tile url, so panning (which keeps most tiles) does not lose the count. Tagged with the retry
+  // number, so a retry starts clean without a post-render reset that could wipe an already-cached tile's result.
+  const [stored, setStored] = useState<{ nonce: number; map: Record<string, 'ok' | 'err'> }>({ nonce, map: {} });
+  const results = stored.nonce === nonce ? stored.map : {};
+  const record = (url: string, v: 'ok' | 'err') => setStored((r) => ({ nonce, map: { ...(r.nonce === nonce ? r.map : {}), [url]: v } }));
 
   useEffect(() => {
     const el = box.current;
@@ -51,7 +54,6 @@ export function TileMap({ view, onView, frames, current, marker, nonce, onCounts
   const failed = urls.filter((u) => results[u] === 'err').length;
   const total = urls.length;
 
-  useEffect(() => setResults({}), [nonce]);
   useEffect(() => onCounts({ loaded, failed, total }), [loaded, failed, total]);
 
   const onDown = (e: PointerEvent) => {
@@ -85,25 +87,31 @@ export function TileMap({ view, onView, frames, current, marker, nonce, onCounts
       {tiles.map((t) => (
         <img key={`b${t.z}/${t.x}/${t.y}`} class="tile" alt="" draggable={false} src={baseUrl(t.z, t.x, t.y, CARTO_KEY)} style={{ left: `${t.left}px`, top: `${t.top}px` }} />
       ))}
-      {frames.map((time, i) =>
-        // Only the visible frame is drawn, to spare the radar server.
-        i === current ? (
-          <div class="frame" key={`f${time ?? 'latest'}-${nonce}`}>
-            {tiles.map((t) => (
-              <img
-                key={`r${t.z}/${t.x}/${t.y}`}
-                class="tile radar"
-                alt=""
-                draggable={false}
-                src={radarUrl(time, t.z, t.x, t.y)}
-                style={{ left: `${t.left}px`, top: `${t.top}px` }}
-                onLoad={() => setResults((r) => ({ ...r, [radarUrl(time, t.z, t.x, t.y)]: 'ok' }))}
-                onError={() => setResults((r) => ({ ...r, [radarUrl(time, t.z, t.x, t.y)]: 'err' }))}
-              />
-            ))}
+      {frames.map((time, i) => {
+        // The visible frame plus its neighbours stay mounted (the others are hidden), so playing and scrubbing show
+        // already-loaded tiles instead of blanks, while the radar server sees at most three frames at once.
+        const near = i === current || i === (current + 1) % frames.length || i === (current - 1 + frames.length) % frames.length;
+        if (!near) return null;
+        return (
+          <div class={i === current ? 'frame' : 'frame hide'} key={`f${time ?? 'latest'}-${nonce}`} aria-hidden={i === current ? undefined : true}>
+            {tiles.map((t) => {
+              const url = radarUrl(time, t.z, t.x, t.y);
+              return (
+                <img
+                  key={`r${t.z}/${t.x}/${t.y}`}
+                  class="tile radar"
+                  alt=""
+                  draggable={false}
+                  src={url}
+                  style={{ left: `${t.left}px`, top: `${t.top}px` }}
+                  onLoad={() => record(url, 'ok')}
+                  onError={() => record(url, 'err')}
+                />
+              );
+            })}
           </div>
-        ) : null,
-      )}
+        );
+      })}
       {marker && pin ? (
         <div class="pin" style={{ left: `${pin.x}px`, top: `${pin.y}px` }}>
           <i />
