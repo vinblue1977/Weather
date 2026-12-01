@@ -5,7 +5,8 @@ import { cityLabel } from '../cities';
 import { Header } from '../components/Header';
 import { Segmented, Switch } from '../components/Switch';
 import { cityStore } from '../data';
-import { useCities } from '../hooks';
+import { OfflineNotice } from '../components/OfflineNotice';
+import { useCities, useOnline } from '../hooks';
 import { explain, getApi } from '../runtime';
 import { UNAVAILABLE_TEXT, useAlertToggle } from '../useAlertToggle';
 
@@ -77,9 +78,12 @@ export function Settings() {
   const { cities } = useCities();
   const t = useAlertToggle();
   const s = useServerSettings(t.on);
+  // These switches talk to the alert service, so they wait for a connection instead of failing silently.
+  const online = useOnline();
   return (
     <>
       <Header left={<a class="ib" href="#/" aria-label="Back to Today">‹</a>} title="Settings" />
+      {!online ? <OfflineNotice text="Offline. Alert settings need a connection and are unchanged until you are back online." /> : null}
 
       <div class="sh">Notifications</div>
       <section class="card flush">
@@ -91,7 +95,7 @@ export function Settings() {
           <Switch
             on={t.on}
             label="Severe weather alerts"
-            disabled={t.busy || (!t.on && t.availability !== 'ready')}
+            disabled={!online || t.busy || (!t.on && t.availability !== 'ready')}
             onChange={(next) => void (next ? t.enable() : t.disable())}
           />
         </div>
@@ -104,7 +108,7 @@ export function Settings() {
               value={s.settings?.minSeverity ?? 'Severe'}
               options={LEVELS}
               label="Lowest severity to alert for"
-              disabled={!s.settings}
+              disabled={!s.settings || !online}
               onChange={(minSeverity) => void s.change({ minSeverity })}
             />
             <div class="set">
@@ -112,14 +116,14 @@ export function Settings() {
                 All-clear messages
                 <small>Tell me when a warning ends</small>
               </div>
-              <Switch on={s.settings?.allClear ?? true} label="All-clear messages" disabled={!s.settings} onChange={(allClear) => void s.change({ allClear })} />
+              <Switch on={s.settings?.allClear ?? true} label="All-clear messages" disabled={!s.settings || !online} onChange={(allClear) => void s.change({ allClear })} />
             </div>
             <div class="set">
               <div>
                 Send a test notification
-                <small>{s.testNote || 'Check that this device receives alerts'}</small>
+                <small>{!online ? 'Needs a connection' : s.testNote || 'Check that this device receives alerts'}</small>
               </div>
-              <button type="button" class="mini pill-btn" onClick={() => void s.sendTest()}>Send</button>
+              <button type="button" class="mini pill-btn" disabled={!online} onClick={() => void s.sendTest()}>Send</button>
             </div>
             {s.problem ? <p class="problem" role="alert">{s.problem}</p> : null}
           </>

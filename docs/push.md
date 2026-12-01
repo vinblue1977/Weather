@@ -4,7 +4,7 @@ How the PWA turns on severe-weather notifications. The server side is in `backen
 
 ## What the app does
 
-- **Service worker** (`frontend/public/sw.js`, served at `/sw.js`): receives a Web Push message and always shows a notification (browsers require one). The wording comes from the server unchanged. A tap opens the app on the Alerts screen. It has no fetch handler and caches nothing.
+- **Service worker** (`frontend/public/sw.js`, served at `/sw.js`): receives a Web Push message and always shows a notification (browsers require one). The wording comes from the server unchanged. A tap opens the app on the Alerts screen. It also keeps the app shell for offline use and caches no data (see `docs/offline.md`).
 - **Enable alerts** (Alerts screen, or the switch in Settings): asks for notification permission, registers the device (`PUT /device`), subscribes with the VAPID public key and sends the subscription (`PUT /subscription`). Nothing reaches the server until the person taps it.
 - **Cities**: while alerts are on, the saved cities (kept in `localStorage`) are mirrored to the server (`GET/POST/PATCH/DELETE /cities`) a second after any change and at every launch. The phone is the source of truth; the server's copy is replaced to match.
 - **Settings**: lowest severity (`PUT /settings`), all-clear messages, a test notification (`POST /test`, once a minute) and a per-city alerts switch.

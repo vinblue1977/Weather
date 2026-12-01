@@ -1,4 +1,5 @@
 import { browserStorage, createCityStore } from './cities';
+import { createOfflineCache } from './offlineCache';
 import { fetchAlerts, type WeatherAlert } from './weather/alerts';
 import { fetchForecast } from './weather/forecast';
 import { searchPlaces } from './weather/geocode';
@@ -10,6 +11,11 @@ function demoOn(): boolean {
 }
 
 export const cityStore = createCityStore(import.meta.env.DEV && demoOn() ? null : browserStorage(), window);
+
+/** Last good forecasts and alerts for the saved cities, for offline use. Never used for demo data. */
+export const offlineCache = createOfflineCache(import.meta.env.DEV && demoOn() ? null : browserStorage(), () => cityStore.get().cities.map((c) => c.id));
+// Forget a removed city's data as soon as it is removed.
+cityStore.subscribe(() => offlineCache.prune());
 
 export async function seedDemo(): Promise<void> {
   if (import.meta.env.DEV && demoOn()) {

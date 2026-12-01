@@ -7,11 +7,17 @@ export interface Visibility {
   removeEventListener(type: 'visibilitychange', fn: () => void): void;
 }
 
+/** Where the `online` event comes from (window). */
+export interface OnlineEvents {
+  addEventListener(type: 'online', fn: () => void): void;
+  removeEventListener(type: 'online', fn: () => void): void;
+}
+
 /**
- * Runs `run` now, whenever the page becomes visible again, and every `intervalMs` while it is visible.
+ * Runs `run` now, whenever the page becomes visible again, whenever the network comes back, and every `intervalMs` while it is visible.
  * Returns a function that stops everything.
  */
-export function startRefresh(run: () => void, doc: Visibility = document, intervalMs: number = REFRESH_MS): () => void {
+export function startRefresh(run: () => void, doc: Visibility = document, intervalMs: number = REFRESH_MS, win: OnlineEvents | undefined = typeof window === 'undefined' ? undefined : window): () => void {
   let timer: ReturnType<typeof setInterval> | undefined;
   const stopTimer = () => {
     if (timer !== undefined) clearInterval(timer);
@@ -29,11 +35,16 @@ export function startRefresh(run: () => void, doc: Visibility = document, interv
       stopTimer();
     }
   };
+  const onOnline = () => {
+    if (doc.visibilityState === 'visible') run();
+  };
   doc.addEventListener('visibilitychange', onChange);
+  win?.addEventListener('online', onOnline);
   run();
   if (doc.visibilityState === 'visible') startTimer();
   return () => {
     stopTimer();
     doc.removeEventListener('visibilitychange', onChange);
+    win?.removeEventListener('online', onOnline);
   };
 }

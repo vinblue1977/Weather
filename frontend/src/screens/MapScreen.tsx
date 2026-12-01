@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { cityLabel, type City } from '../cities';
 import { Header } from '../components/Header';
 import { cityStore } from '../data';
-import { useCities } from '../hooks';
+import { useCities, useOnline } from '../hooks';
 import { zoomBy, type View } from '../map/geo';
 import { ATTRIBUTION, frameLabel, frameOffsets, frameTime, inRadarCoverage, needsRefresh, radarStatus, REFRESH_MS, STATUS_TEXT } from '../map/radar';
 import { TileMap, type TileCounts } from '../map/TileMap';
@@ -12,21 +12,6 @@ import '../map/map.css';
 const US_CENTER: View = { lat: 39.5, lon: -98.35, zoom: 4 };
 const CITY_ZOOM = 7;
 const PLAY_MS = 700;
-
-function useOnline(): boolean {
-  const [online, setOnline] = useState(() => navigator.onLine);
-  useEffect(() => {
-    const on = () => setOnline(true);
-    const off = () => setOnline(false);
-    window.addEventListener('online', on);
-    window.addEventListener('offline', off);
-    return () => {
-      window.removeEventListener('online', on);
-      window.removeEventListener('offline', off);
-    };
-  }, []);
-  return online;
-}
 
 function viewFor(c: City | null): View {
   return c ? { lat: c.lat, lon: c.lon, zoom: CITY_ZOOM } : US_CENTER;
