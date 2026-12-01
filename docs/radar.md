@@ -1,0 +1,27 @@
+# Radar and map data sources
+
+The app is US-only. The Map tab shows radar over a dark basemap, both from free sources that need no API key.
+
+## Radar: NWS MRMS
+
+- Source: the National Weather Service's Multi-Radar/Multi-Sensor (MRMS) radar, served as OGC WMS layers. Hosts: `opengeo.ncep.noaa.gov` and `mapservices.weather.noaa.gov` (`radar_base_reflectivity_time`, time-enabled, updates about every 10 minutes).
+- Coverage: the contiguous US, Alaska, Hawaii, the Caribbean and Guam.
+- Cost: free, no key.
+- Attribution: credit NOAA/NWS in the map. Never imply NOAA endorses the app, and never present modified data as unaltered NOAA data.
+- Not confirmed: NOAA states its open data may be used as desired, but no written terms were found for these WMS endpoints specifically. For questions or outages: `nws.mapservices@noaa.gov`.
+
+## Basemap: CARTO Dark Matter
+
+- Raster tiles, free with attribution, no key: "Map tiles by Carto, under CC BY 3.0. Data by OpenStreetMap, under ODbL."
+- Not confirmed: CARTO's site now advertises API keys with free tiers for non-commercial use. The keyless `basemaps.cartocdn.com` URL still works, but CARTO could require a key later. If so, add the key to the tile URL.
+
+## Rejected
+
+- RainViewer: free tier is for personal and educational use only.
+- OpenStreetMap's own tiles: no dark style, and the tile policy forbids heavy use.
+- LibreWXR (self-hosted radar): needs hosting, which breaks the free-tier rule.
+- Stadia, Jawg: need a signup and key.
+
+## Content Security Policy
+
+Allow only the tile hosts the Map tab uses, in `img-src` for raster tiles. Add nothing broader. Vector tiles would also need `connect-src`, which is another reason to stay with raster.
