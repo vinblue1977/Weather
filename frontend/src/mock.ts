@@ -1,5 +1,6 @@
 // Demo data for local development only; loaded by a dynamic import that production builds drop.
 import type { NewCity } from './cities';
+import type { WeatherAlert } from './weather/alerts';
 import type { Forecast, Hour, Place } from './weather/types';
 
 export const DEMO_CITIES: NewCity[] = [
@@ -16,6 +17,36 @@ const PLACES: Place[] = [
   { name: 'Ralston', state: 'NE', stateName: 'Nebraska', county: 'Douglas County', lat: 41.2064, lon: -96.0442 },
   { name: 'Ralls', state: 'TX', stateName: 'Texas', county: 'Crosby County', lat: 33.6812, lon: -101.3796 },
 ];
+
+/** Raleigh has a warning and a later advisory, so the banner and the Alerts screen can be seen in `npm run dev`. */
+export function sampleAlerts(lat: number, lon: number): WeatherAlert[] {
+  if (Math.abs(lat - 35.7721) > 0.01 || Math.abs(lon + 78.6386) > 0.01) return [];
+  const now = Date.now();
+  return [
+    {
+      id: 'demo-1',
+      event: 'Tornado Warning',
+      severity: 'Extreme',
+      urgency: 'Immediate',
+      headline: 'Tornado Warning issued by NWS Raleigh NC',
+      description: 'Take cover now in a sturdy building, away from windows. A tornado was detected by radar and is moving northeast at 35 mph.',
+      instruction: 'Move to an interior room on the lowest floor.',
+      area: 'Wake County',
+      ends: now + 45 * 60_000,
+    },
+    {
+      id: 'demo-2',
+      event: 'Winter Weather Advisory',
+      severity: 'Moderate',
+      urgency: 'Expected',
+      headline: 'Winter Weather Advisory issued by NWS Raleigh NC',
+      description: '2 to 3 inches of snow expected. Slippery roads, especially bridges and overpasses.',
+      instruction: '',
+      area: 'Wake County',
+      ends: now + 20 * 3_600_000,
+    },
+  ];
+}
 
 export function sampleSearch(query: string): Place[] {
   const q = query.trim().toLowerCase();

@@ -1,13 +1,14 @@
 import type { City } from '../cities';
+import { AlertBanner } from '../components/AlertBanner';
 import { Header } from '../components/Header';
 import { Loading, RetryCard } from '../components/Status';
 import { TempChart, type Metric } from '../components/TempChart';
-import { useCities, useForecasts } from '../hooks';
+import { useActiveAlerts, useCities, useForecasts } from '../hooks';
 import { describeCode } from '../weather/codes';
 import { chips, headline, tiles, tonightTip, tempRange, weekday } from '../weather/summary';
 import type { Forecast } from '../weather/types';
 import { cityStore } from '../data';
-import { useState } from 'preact/hooks';
+import { useMemo, useState } from 'preact/hooks';
 
 const TABS: { id: Metric; label: string }[] = [
   { id: 'temp', label: 'Temperature' },
@@ -46,11 +47,13 @@ export function Today() {
 
 function CityToday({ city }: { city: City }) {
   const { data, failed, stale, retry } = useForecasts([city]);
+  const alerts = useActiveAlerts(useMemo(() => [city], [city.id]));
   const f = data[city.id];
   const [metric, setMetric] = useState<Metric>('temp');
   return (
     <>
       <Header left={<Menu />} title={city.name} sub={f ? `Updated ${updated(f.fetchedAt)}${stale[city.id] ? " · Couldn't refresh" : ''}` : undefined} right={<Plus />} />
+      <AlertBanner alerts={alerts.byCity[city.id]} />
       {f ? <Body f={f} metric={metric} setMetric={setMetric} /> : failed[city.id] ? <RetryCard onRetry={retry} /> : <Loading what="forecast" />}
     </>
   );

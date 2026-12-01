@@ -7,6 +7,7 @@ import '@fontsource/outfit/latin-600.css';
 import './styles.css';
 import { App } from './App';
 import { seedDemo } from './data';
+import { startPush } from './runtime';
 
 const root = document.getElementById('app');
 // Always render, even if the demo seed fails to load.
@@ -14,3 +15,4 @@ const show = () => {
   if (root) render(<App />, root);
 };
 seedDemo().then(show, show);
+startPush();

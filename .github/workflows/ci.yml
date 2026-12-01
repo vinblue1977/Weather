@@ -246,6 +246,7 @@ jobs:
   #   secret   ALERT_EMAIL          where the poller alarm emails (the deploy fails without it)
   #   variable SITE_ORIGIN          optional: the SiteOrigin output; lets the API's CORS allow the site
   #   variable API_ORIGIN           optional: the ApiUrl output without a trailing slash; lets the site's CSP call the API
+  #   variable VAPID_PUBLIC_KEY     optional: the push public key, baked into the app (docs/push.md); without it "Enable alerts" is off
   #   variable AWS_REGION           optional: defaults to us-east-2
   deploy:
     needs: changes
@@ -285,6 +286,11 @@ jobs:
           make layer  # the locked runtime dependencies for the Lambdas, hash-checked
           npm ci --ignore-scripts --no-audit --no-fund  # the pinned CDK CLI (package-lock.json)
           npm ci --prefix frontend --ignore-scripts --no-audit --no-fund && npm --prefix frontend run build
+        env:
+          # Baked into the PWA at build time (docs/push.md). Both are public values; without them the app builds with
+          # push switched off.
+          VITE_API_ORIGIN: ${{ vars.API_ORIGIN }}
+          VITE_VAPID_PUBLIC_KEY: ${{ vars.VAPID_PUBLIC_KEY }}
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd  # v6.3.0
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}

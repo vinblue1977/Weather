@@ -1,4 +1,5 @@
 import { browserStorage, createCityStore } from './cities';
+import { fetchAlerts, type WeatherAlert } from './weather/alerts';
 import { fetchForecast } from './weather/forecast';
 import { searchPlaces } from './weather/geocode';
 import type { Forecast, Place } from './weather/types';
@@ -23,6 +24,14 @@ export async function loadForecast(lat: number, lon: number, signal: AbortSignal
     return demo.sampleForecast(lat, lon);
   }
   return fetchForecast(fetch.bind(globalThis), lat, lon, signal);
+}
+
+export async function loadAlerts(lat: number, lon: number, signal: AbortSignal): Promise<WeatherAlert[]> {
+  if (import.meta.env.DEV && demoOn()) {
+    const demo = await import('./mock');
+    return demo.sampleAlerts(lat, lon);
+  }
+  return fetchAlerts(fetch.bind(globalThis), lat, lon, signal);
 }
 
 export async function findPlaces(query: string, signal: AbortSignal): Promise<Place[]> {
