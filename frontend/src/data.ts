@@ -1,7 +1,7 @@
 import { browserStorage, createCityStore } from './cities';
 import { createOfflineCache } from './offlineCache';
 import { fetchAlerts, type WeatherAlert } from './weather/alerts';
-import { fetchForecast } from './weather/forecast';
+import { fetchForecastWithBackup } from './weather/nws';
 import { searchPlaces } from './weather/geocode';
 import type { Forecast, Place } from './weather/types';
 
@@ -29,7 +29,7 @@ export async function loadForecast(lat: number, lon: number, signal: AbortSignal
     const demo = await import('./mock');
     return demo.sampleForecast(lat, lon);
   }
-  return fetchForecast(fetch.bind(globalThis), lat, lon, signal);
+  return fetchForecastWithBackup(fetch.bind(globalThis), lat, lon, signal);
 }
 
 export async function loadAlerts(lat: number, lon: number, signal: AbortSignal): Promise<WeatherAlert[]> {
