@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+
+import { baseUrl, frameLabel, frameOffsets, frameTime, radarStatus, radarUrl } from './radar';
+
+describe('frames', () => {
+  it('lists twelve frames, oldest first, ending at now', () => {
+    const o = frameOffsets();
+    expect(o).toHaveLength(12);
+    expect(o[0]).toBe(55);
+    expect(o.at(-1)).toBe(0);
+  });
+});
+
+describe('frameTime', () => {
+  const now = Date.UTC(2026, 11, 1, 1, 37, 58);
+  it('is null for the latest frame and never later than the clock lag allows', () => {
+    expect(frameTime(now, 0)).toBeNull();
+    expect(frameTime(now, 5)).toBe('2026-12-01T01:10:00Z');
+    expect(frameTime(now, 55)).toBe('2026-12-01T00:20:00Z');
+    expect(Date.parse(frameTime(now, 5) ?? '')).toBeLessThan(now - 20 * 60_000);
+  });
+});
+
+describe('urls', () => {
+  it('builds a WMS GetMap request for the tile in Web Mercator', () => {
+    const u = new URL(radarUrl(null, 1, 0, 0));
+    expect(u.origin).toBe('https://mapservices.weather.noaa.gov');
+    expect(u.searchParams.get('crs')).toBe('EPSG:3857');
+    expect(u.searchParams.get('bbox')).toBe('-20037508.34,0.00,0.00,20037508.34');
+    expect(u.searchParams.get('transparent')).toBe('true');
+    expect(u.searchParams.has('time')).toBe(false);
+    const sw = new URL(radarUrl(null, 1, 0, 1));
+    expect(sw.searchParams.get('bbox')).toBe('-20037508.34,-20037508.34,0.00,0.00');
+  });
+  it('adds the time for past frames', () => {
+    expect(new URL(radarUrl('2026-12-01T01:10:00Z', 6, 17, 25)).searchParams.get('time')).toBe('2026-12-01T01:10:00Z');
+  });
+  it('builds base map urls', () => {
+    expect(baseUrl(6, 17, 25)).toBe('https://basemaps.cartocdn.com/dark_all/6/17/25.png');
+  });
+});
+
+describe('frameLabel', () => {
+  const now = Date.UTC(2026, 11, 1, 1, 37, 58);
+  it('names the latest frame and ages the others', () => {
+    expect(frameLabel(now, 0, 'en-US')).toBe('Latest radar');
+    expect(frameLabel(now, 35, 'en-US')).toMatch(/^35 min earlier · /);
+  });
+});
+
+describe('radarStatus', () => {
+  const on = { online: true };
+  it('reports offline first', () => {
+    expect(radarStatus({ online: false, loaded: 5, failed: 0, total: 5 })).toBe('offline');
+  });
+  it('tracks loading, ready, partial and error', () => {
+    expect(radarStatus({ ...on, loaded: 0, failed: 0, total: 0 })).toBe('loading');
+    expect(radarStatus({ ...on, loaded: 2, failed: 0, total: 6 })).toBe('loading');
+    expect(radarStatus({ ...on, loaded: 6, failed: 0, total: 6 })).toBe('ready');
+    expect(radarStatus({ ...on, loaded: 4, failed: 2, total: 6 })).toBe('partial');
+    expect(radarStatus({ ...on, loaded: 0, failed: 6, total: 6 })).toBe('error');
+  });
+});

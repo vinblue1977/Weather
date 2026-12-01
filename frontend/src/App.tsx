@@ -5,7 +5,7 @@ import { AddCity } from './screens/AddCity';
 import { Alerts } from './screens/Alerts';
 import { Settings } from './screens/Settings';
 import { Cities } from './screens/Cities';
-import { Placeholder } from './screens/Placeholder';
+import { MapScreen } from './screens/MapScreen';
 import { Today } from './screens/Today';
 
 export function App() {
@@ -17,7 +17,7 @@ export function App() {
         {screen === 'today' && <Today />}
         {screen === 'cities' && <Cities />}
         {screen === 'add' && <AddCity />}
-        {screen === 'map' && <Placeholder title="Map" />}
+        {screen === 'map' && <MapScreen />}
         {screen === 'alerts' && <Alerts />}
         {screen === 'settings' && <Settings />}
       </main>

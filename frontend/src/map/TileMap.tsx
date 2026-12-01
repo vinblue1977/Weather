@@ -1,0 +1,112 @@
+import { useEffect, useRef, useState } from 'preact/hooks';
+
+import { pan, toPixel, visibleTiles, zoomBy, type Size, type View } from './geo';
+import { baseUrl, radarUrl } from './radar';
+
+export interface TileCounts {
+  loaded: number;
+  failed: number;
+  total: number;
+}
+
+interface Props {
+  view: View;
+  onView: (v: View) => void;
+  /** Frames to draw: an ISO time per frame (null = the latest). The one at `current` is visible. */
+  frames: (string | null)[];
+  current: number;
+  /** The saved city to mark. */
+  marker?: { lat: number; lon: number; label: string };
+  /** Bump to reload radar tiles after an error. */
+  nonce: number;
+  onCounts: (c: TileCounts) => void;
+}
+
+/** A small slippy map: dark base tiles with radar frames on top. Drag to pan, the buttons zoom. No map library. */
+export function TileMap({ view, onView, frames, current, marker, nonce, onCounts }: Props) {
+  const box = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<Size>({ w: 360, h: 420 });
+  const drag = useRef<{ x: number; y: number } | null>(null);
+  // Outcome per radar tile url, so panning (which keeps most tiles) does not lose the count.
+  const [results, setResults] = useState<Record<string, 'ok' | 'err'>>({});
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const measure = () => setSize({ w: el.clientWidth || 360, h: el.clientHeight || 420 });
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const tiles = visibleTiles(view, size);
+  const currentTime = frames[current] ?? null;
+  const urls = tiles.map((t) => radarUrl(currentTime, t.z, t.x, t.y));
+  const loaded = urls.filter((u) => results[u] === 'ok').length;
+  const failed = urls.filter((u) => results[u] === 'err').length;
+  const total = urls.length;
+
+  useEffect(() => setResults({}), [nonce]);
+  useEffect(() => onCounts({ loaded, failed, total }), [loaded, failed, total]);
+
+  const onDown = (e: PointerEvent) => {
+    drag.current = { x: e.clientX, y: e.clientY };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  };
+  const onMove = (e: PointerEvent) => {
+    const d = drag.current;
+    if (!d) return;
+    drag.current = { x: e.clientX, y: e.clientY };
+    onView(pan(view, e.clientX - d.x, e.clientY - d.y));
+  };
+  const onUp = () => {
+    drag.current = null;
+  };
+  const onKey = (e: KeyboardEvent) => {
+    const step = 80;
+    const moves: Record<string, [number, number]> = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
+    const m = moves[e.key];
+    if (m) {
+      e.preventDefault();
+      onView(pan(view, m[0], m[1]));
+    } else if (e.key === '+' || e.key === '=') onView(zoomBy(view, 1));
+    else if (e.key === '-') onView(zoomBy(view, -1));
+  };
+
+  const pin = marker ? toPixel(view, size, marker.lat, marker.lon) : null;
+
+  return (
+    <div class="tmap" ref={box} role="application" aria-label="Radar map" tabIndex={0} onKeyDown={onKey} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+      {tiles.map((t) => (
+        <img key={`b${t.z}/${t.x}/${t.y}`} class="tile" alt="" draggable={false} src={baseUrl(t.z, t.x, t.y)} style={{ left: `${t.left}px`, top: `${t.top}px` }} />
+      ))}
+      {frames.map((time, i) =>
+        // Only the visible frame is drawn, to spare the radar server.
+        i === current ? (
+          <div class="frame" key={`f${time ?? 'latest'}-${nonce}`}>
+            {tiles.map((t) => (
+              <img
+                key={`r${t.z}/${t.x}/${t.y}`}
+                class="tile radar"
+                alt=""
+                draggable={false}
+                src={radarUrl(time, t.z, t.x, t.y)}
+                style={{ left: `${t.left}px`, top: `${t.top}px` }}
+                onLoad={() => setResults((r) => ({ ...r, [radarUrl(time, t.z, t.x, t.y)]: 'ok' }))}
+                onError={() => setResults((r) => ({ ...r, [radarUrl(time, t.z, t.x, t.y)]: 'err' }))}
+              />
+            ))}
+          </div>
+        ) : null,
+      )}
+      {marker && pin ? (
+        <div class="pin" style={{ left: `${pin.x}px`, top: `${pin.y}px` }}>
+          <i />
+          <span>{marker.label}</span>
+        </div>
+      ) : null}
+    </div>
+  );
+}

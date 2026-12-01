@@ -1,0 +1,131 @@
+import { useEffect, useMemo, useState } from 'preact/hooks';
+
+import { cityLabel, type City } from '../cities';
+import { Header } from '../components/Header';
+import { cityStore } from '../data';
+import { useCities } from '../hooks';
+import { zoomBy, type View } from '../map/geo';
+import { ATTRIBUTION, frameLabel, frameOffsets, frameTime, radarStatus, STATUS_TEXT } from '../map/radar';
+import { TileMap, type TileCounts } from '../map/TileMap';
+import '../map/map.css';
+
+const US_CENTER: View = { lat: 39.5, lon: -98.35, zoom: 4 };
+const CITY_ZOOM = 7;
+const PLAY_MS = 700;
+
+function useOnline(): boolean {
+  const [online, setOnline] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => {
+      window.removeEventListener('online', on);
+      window.removeEventListener('offline', off);
+    };
+  }, []);
+  return online;
+}
+
+function viewFor(c: City | null): View {
+  return c ? { lat: c.lat, lon: c.lon, zoom: CITY_ZOOM } : US_CENTER;
+}
+
+/** Radar over the selected saved city, with the past hour to scrub or play. */
+export function MapScreen() {
+  const { cities } = useCities();
+  const [cityId, setCityId] = useState<string | null>(() => cityStore.selected()?.id ?? null);
+  const city = cities.find((c) => c.id === cityId) ?? cityStore.selected();
+  const [view, setView] = useState<View>(() => viewFor(city));
+  const [now] = useState(() => Date.now());
+  const offsets = useMemo(frameOffsets, []);
+  const frames = useMemo(() => offsets.map((o) => frameTime(now, o)), [offsets, now]);
+  const [index, setIndex] = useState(offsets.length - 1);
+  const [playing, setPlaying] = useState(false);
+  const [nonce, setNonce] = useState(0);
+  const [counts, setCounts] = useState<TileCounts>({ loaded: 0, failed: 0, total: 0 });
+  const online = useOnline();
+
+  useEffect(() => {
+    if (!playing) return;
+    const id = setInterval(() => setIndex((i) => (i + 1) % offsets.length), PLAY_MS);
+    return () => clearInterval(id);
+  }, [playing, offsets.length]);
+
+  // Back online after an offline spell: try the radar again.
+  useEffect(() => {
+    if (online) setNonce((n) => n + 1);
+  }, [online]);
+
+  const pick = (c: City) => {
+    setCityId(c.id);
+    setView(viewFor(c));
+  };
+  const status = radarStatus({ online, ...counts });
+  const offset = offsets[index] ?? 0;
+
+  return (
+    <>
+      <Header title="Radar" sub={city ? cityLabel(city) : 'United States'} />
+      {cities.length > 1 && (
+        <div class="seg-tabs scroll" role="group" aria-label="City">
+          {cities.map((c) => (
+            <button type="button" class={c.id === city?.id ? 'on' : ''} aria-pressed={c.id === city?.id} onClick={() => pick(c)}>
+              {c.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <div class="mapwrap">
+        <TileMap
+          view={view}
+          onView={setView}
+          frames={frames}
+          current={index}
+          marker={city ? { lat: city.lat, lon: city.lon, label: city.name } : undefined}
+          nonce={nonce}
+          onCounts={setCounts}
+        />
+        <div class="zoom">
+          <button type="button" aria-label="Zoom in" onClick={() => setView((v) => zoomBy(v, 1))}>+</button>
+          <button type="button" aria-label="Zoom out" onClick={() => setView((v) => zoomBy(v, -1))}>−</button>
+        </div>
+        {status !== 'ready' && (
+          <div class={`mapstatus ${status === 'error' || status === 'offline' ? 'bad' : ''}`} role={status === 'loading' ? 'status' : 'alert'}>
+            {STATUS_TEXT[status]}
+            {(status === 'error' || status === 'partial') && (
+              <button type="button" class="mini retry" onClick={() => setNonce((n) => n + 1)}>Try again</button>
+            )}
+          </div>
+        )}
+      </div>
+      <div class="card scrub">
+        <div class="scrubtop">
+          <b>{frameLabel(now, offset)}</b>
+          <button type="button" class="playbtn" onClick={() => setPlaying((p) => !p)}>{playing ? 'Pause' : 'Play'}</button>
+        </div>
+        <input
+          type="range"
+          min={0}
+          max={offsets.length - 1}
+          value={index}
+          aria-label="Radar time"
+          onInput={(e) => {
+            setPlaying(false);
+            setIndex(Number(e.currentTarget.value));
+          }}
+        />
+        <div class="tl"><span>1 hour ago</span><span>Latest</span></div>
+        <div class="leg" aria-label="Radar intensity">
+          <span><i class="l1" />Light</span>
+          <span><i class="l2" />Moderate</span>
+          <span><i class="l3" />Heavy</span>
+          <span><i class="l4" />Intense</span>
+        </div>
+      </div>
+      {!city && <p class="hint">Add a city to start the map there. <a href="#/cities/add">Add a city</a></p>}
+      <p class="hint attr">{ATTRIBUTION}</p>
+    </>
+  );
+}

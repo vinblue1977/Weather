@@ -27,9 +27,12 @@ CONNECT_HOSTS = (
     "https://api.weather.gov",  # active alerts for the saved cities (read-only, CORS-enabled)
 )
 # Extension point for later features: add the host here and update the CSP test in tests/test_infra.py together.
-# Radar tiles (RainViewer) will need IMG_HOSTS = ("https://tilecache.rainviewer.com",). Bundle any map library
-# rather than loading it from a CDN, so script-src and style-src stay 'self'.
-IMG_HOSTS: tuple[str, ...] = ()
+# Map tiles are plain <img> loads, so they need img-src only: NOAA/NWS radar (WMS) and CARTO Dark Matter base map.
+# The map is built in the app (no library from a CDN), so script-src and style-src stay 'self'.
+IMG_HOSTS: tuple[str, ...] = (
+    "https://mapservices.weather.noaa.gov",
+    "https://basemaps.cartocdn.com",
+)
 
 # One bare https origin: DNS labels (letters, digits and inner hyphens) joined by dots, at least two of them, and an optional
 # port. No spaces or semicolons that could smuggle in another directive, and no "https://." or "https://-".
