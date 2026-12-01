@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Hour } from '../weather/types';
 import { fmtHour, hourWet } from '../weather/summary';
 
@@ -20,8 +21,70 @@ function label(v: number, m: Metric): string {
   return m === 'temp' ? `${Math.round(v)}°` : m === 'pop' ? `${Math.round(v)}%` : `${Math.round(v)}`;
 }
 
+/** The user's text size relative to the 16px default; 1 when unknown. */
+export function rootScale(rootPx: number): number {
+  return Number.isFinite(rootPx) && rootPx > 0 ? rootPx / 16 : 1;
+}
+
+/**
+ * Font size in viewBox units that renders at `cssPx` (scaled by the text-size setting) on a card `cardPx` wide.
+ * Clamped so narrow cards do not blow the labels up until they collide.
+ */
+export function labelUnits(cssPx: number, scale: number, cardPx: number): number {
+  const units = (cssPx * scale * W) / (cardPx > 0 ? cardPx : W);
+  return Math.min(Math.max(units, 10), 16 * Math.max(scale, 1));
+}
+
+/** Keep a centred label inside the chart: about 1.5 font sizes of margin at each side. */
+export function clampX(x: number, fontUnits: number): number {
+  const m = 1.5 * fontUnits;
+  return Math.min(Math.max(x, m), W - m);
+}
+
+/** Hours between x-axis labels: 6, or 12 when the (large) labels would touch. `stepUnits` is the x distance per hour. */
+export function tickStride(fontUnits: number, stepUnits: number): number {
+  return 4.5 * fontUnits > 6 * stepUnits ? 12 : 6;
+}
+
+/** Baseline of the x-axis labels: below the bars even when the labels are large. */
+export function tickY(fontUnits: number): number {
+  return Math.max(143, BASE + 4 + fontUnits);
+}
+
+/** Baseline for a label above a point: 9 units above it, but never higher than one font size from the top. */
+export function labelY(pointY: number, fontUnits: number): number {
+  return Math.max(pointY - 9, fontUnits);
+}
+
 /** Curve plus precipitation bars for the next 24 hours, drawn as plain SVG. */
 export function TempChart({ hours, metric }: { hours: Hour[]; metric: Metric }) {
+  // The SVG scales with its card, so label sizes are set in viewBox units that come out as a fixed number of CSS px
+  // (times the user's text-size setting, read from the root font size).
+  const ref = useRef<SVGSVGElement>(null);
+  const [px, setPx] = useState(W);
+  const [scale, setScale] = useState(1);
+  const drawn = hours.length >= 2;
+  useEffect(() => {
+    const el = ref.current;
+    if (!drawn || !el) return;
+    const measure = () => {
+      setPx(el.getBoundingClientRect().width || W);
+      setScale(rootScale(parseFloat(getComputedStyle(document.documentElement).fontSize)));
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    // A text-size change while the PWA was in the background shows up when it returns.
+    window.addEventListener('focus', measure);
+    document.addEventListener('visibilitychange', measure);
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    ro?.observe(el);
+    return () => {
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('focus', measure);
+      document.removeEventListener('visibilitychange', measure);
+      ro?.disconnect();
+    };
+  }, [drawn]);
   const win = hours.slice(0, HOURS);
   if (win.length < 2) return null;
   const raw = win.map((h) => value(h, metric));
@@ -49,10 +112,14 @@ export function TempChart({ hours, metric }: { hours: Hour[]; metric: Metric }) 
   const iMax = vals.indexOf(hi);
   const iMin = vals.indexOf(lo);
   const marks = [...new Set([0, iMax, iMin, win.length - 1])];
-  const ticks = win.map((_, i) => i).filter((i) => i % 6 === 0);
+  
 
+  const fTop = labelUnits(14, scale, px);
+  const fTick = labelUnits(13, scale, px);
+  const stride = tickStride(fTick, step);
+  const ticks = win.map((_, i) => i).filter((i) => i % stride === 0);
   return (
-    <svg viewBox={`0 0 ${W} 150`} width="100%" role="img" aria-label="Next 24 hours">
+    <svg ref={ref} overflow="visible" viewBox={`0 0 ${W} ${Math.ceil(tickY(fTick) + 0.3 * fTick)}`} width="100%" role="img" aria-label="Next 24 hours">
       <path d={area} fill="#8ab4f8" opacity=".12" />
       <path d={line} fill="none" stroke="#8ab4f8" stroke-width="3" stroke-linecap="round" />
       {win.map((h, i) => {
@@ -65,14 +132,14 @@ export function TempChart({ hours, metric }: { hours: Hour[]; metric: Metric }) 
           <rect x={x(i) - 2} y={BASE - bar} width={step * GROUP - 10} height={bar} rx="4" fill={wet === 'snow' ? '#8aa0c0' : '#4c8df6'} opacity=".85" />
         ) : null;
       })}
-      <g font-size="12" fill="#e8eaed" text-anchor="middle">
+      <g font-size={fTop} fill="#e8eaed" text-anchor="middle">
         {marks.map((i) => (
-          <text x={Math.min(Math.max(x(i), 16), W - 16)} y={Math.max(top(i) - 9, 12)}>{label(vals[i] ?? 0, metric)}</text>
+          <text x={clampX(x(i), fTop)} y={labelY(top(i), fTop)}>{label(vals[i] ?? 0, metric)}</text>
         ))}
       </g>
-      <g font-size="11" fill="#9aa4b2" text-anchor="middle">
+      <g font-size={fTick} fill="#9aa4b2" text-anchor="middle">
         {ticks.map((i) => (
-          <text x={Math.min(Math.max(x(i), 14), W - 14)} y="143">{i === 0 ? 'Now' : fmtHour(win[i]?.time ?? '')}</text>
+          <text x={clampX(x(i), fTick)} y={tickY(fTick)}>{i === 0 ? 'Now' : fmtHour(win[i]?.time ?? '')}</text>
         ))}
       </g>
     </svg>

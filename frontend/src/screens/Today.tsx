@@ -104,7 +104,7 @@ function Body({ f, metric, setMetric }: { f: Forecast; metric: Metric; setMetric
 
       <section class="tip"><span aria-hidden="true">{tip.emoji}</span><div><b>{tip.title}</b><small>{tip.text}</small></div></section>
 
-      <section class="card">
+      <section class="card fc">
         <h2>10-day forecast</h2>
         {f.days.map((d, i) => (
           <div class="d">
