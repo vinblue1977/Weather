@@ -5,9 +5,14 @@ export function Facts({ facts }: { facts: Fact[] }) {
   return (
     <div class="facts">
       {facts.map((f) => (
-        <span class={`fact fact-${f.key}`}>
+        <span key={f.key} class={`fact fact-${f.key}`}>
           <span class="fl">{f.label}</span>
-          {f.value ? <> <span class="fv">{f.value}</span></> : null}
+          {f.value ? (
+            <>
+              {' '}
+              <span class="fv">{f.value}</span>
+            </>
+          ) : null}
         </span>
       ))}
     </div>

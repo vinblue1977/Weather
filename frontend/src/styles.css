@@ -1,6 +1,7 @@
 :root {
   --ink: #e8eaed;
   --mute: #9aa4b2;
+  --dot: #5c6572;
   --bg: #000;
   --card: #1c1c1e;
   --card-2: #2c2c2e;
@@ -93,7 +94,7 @@ a { color: inherit; }
 .cond { font-size: 1.125rem; margin-top: 4px; }
 .facts { display: flex; flex-wrap: nowrap; gap: 0 12px; overflow: hidden; margin-top: 8px; font-size: 0.875rem; line-height: 1.5; color: var(--mute); }
 .fact { position: relative; flex: none; white-space: nowrap; }
-.fact:not(:last-child)::after { content: ''; position: absolute; right: -6px; top: 50%; width: 3px; height: 3px; border-radius: 50%; background: #5c6572; transform: translate(50%, -50%); }
+.fact:not(:last-child)::after { content: ''; position: absolute; right: -6px; top: 50%; width: 3px; height: 3px; border-radius: 50%; background: var(--dot); transform: translate(50%, -50%); }
 .fact-label { flex: 0 1 auto; min-width: 0; }
 .fact-label .fl { display: block; overflow: hidden; text-overflow: ellipsis; }
 .fv { color: var(--ink); }
