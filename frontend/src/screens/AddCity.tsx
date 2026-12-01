@@ -1,48 +1,17 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 
 import { MAX_CITIES } from '../cities';
-import { cityStore, findPlaces } from '../data';
+import { cityStore } from '../data';
 import { Header } from '../components/Header';
 import { useCities } from '../hooks';
-import { parseQuery } from '../weather/validate';
+import { usePlaceSearch } from '../placeSearch';
 import type { Place } from '../weather/types';
-
-type Status = 'idle' | 'loading' | 'done' | 'error';
 
 export function AddCity() {
   const { cities } = useCities();
   const [text, setText] = useState('');
-  const [results, setResults] = useState<Place[]>([]);
-  const [status, setStatus] = useState<Status>('idle');
   const [note, setNote] = useState('');
-  const [nonce, setNonce] = useState(0);
-
-  useEffect(() => {
-    if (!parseQuery(text)) {
-      setResults([]);
-      setStatus('idle');
-      return;
-    }
-    setStatus('loading');
-    const ctl = new AbortController();
-    const timer = setTimeout(() => {
-      findPlaces(text, ctl.signal).then(
-        (r) => {
-          if (ctl.signal.aborted) return;
-          setResults(r);
-          setStatus('done');
-        },
-        () => {
-          if (ctl.signal.aborted) return;
-          setStatus('error');
-        },
-      );
-    }, 250);
-    return () => {
-      clearTimeout(timer);
-      ctl.abort();
-    };
-  }, [text, nonce]);
+  const { results, status, retry } = usePlaceSearch(text);
 
   const add = (p: Place) => {
     const r = cityStore.add({ name: p.name, state: p.state, lat: p.lat, lon: p.lon });
@@ -73,7 +42,7 @@ export function AddCity() {
         <div class="card status" role="alert">
           <p class="status-title">Search took a coffee break</p>
           <p class="muted">We could not search just now. Check your connection and try again.</p>
-          <button type="button" class="btn" onClick={() => setNonce(nonce + 1)}>Try again</button>
+          <button type="button" class="btn" onClick={() => retry()}>Try again</button>
         </div>
       ) : null}
       {status === 'done' && results.length === 0 ? <p class="hint">No US matches. Try a nearby city or a 5-digit ZIP.</p> : null}
