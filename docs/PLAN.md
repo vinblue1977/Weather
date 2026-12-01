@@ -19,7 +19,7 @@ Build an iPhone-first weather PWA (US only): multi-day forecast, wind/rain/snow,
 ## Features
 - **Add US cities:** search by city or ZIP (Open-Meteo geocoding filtered to US; ZIP via zippopotam.us), pick result, saved per device in DynamoDB (`DEVICE#<id>` / `CITY#` items: name, state, lat, lon, alerts on/off). Reorder/remove, cap ~10 cities. GPS "current location" option.
 - **Forecast:** Open-Meteo hourly + 7-day: temp, wind speed/gust/direction, rain (mm/in, probability), snowfall, with units toggle (mph/in default).
-- **Map:** Leaflet + RainViewer radar tiles, toggles for rain/snow/wind overlay; alert polygons from NWS drawn on the map. Lazy-loaded to stay under the size budget.
+- **Map:** built differently from this first plan, see "Status" below: NWS MRMS radar over a CARTO dark basemap, no Leaflet, no RainViewer. Rain/snow/wind toggles and alert polygons were not built.
 - **Frequent updates:** foreground app refreshes forecast on open/`visibilitychange` and every 5 min (every 1 min while a city has an active alert); service worker never caches data (same rule as TennisTracker).
 - **Severe-weather notifications:**
   - EventBridge rule every 1 minute -> poller Lambda queries NWS `alerts/active?point=lat,lon` once per unique saved city (deduped across users).
@@ -52,3 +52,43 @@ Each PR: `/code-review` locally first (user's rule), `make check`, push, convent
 
 ## Open assumptions (will confirm when bootstrapping)
 No login (device-based); repo name `Weather`/visibility; AWS region us-east-2 as in the model repo.
+
+## Status (updated 2026-12-01)
+
+### Built and deployed (all merged to `main`)
+- **#1 to #7:** bootstrap and CI, forecast and saved cities, static hosting (private S3 + CloudFront, CSP), backend (alert poller, push, device API), deploy pipeline (GitHub OIDC, smoke test, daily access check).
+- **#9, #11:** `docs/radar.md`, the radar and basemap choices.
+- **#10:** frontend push flow: service worker, Enable alerts, saved-city sync to the API, Alerts and Settings screens, alert banner on Today (`docs/push.md`).
+- **#12:** Map tab: NWS MRMS radar WMS over CARTO Dark Matter raster tiles, time slider and Play, city chips, loading/error/offline/outside-US states, a small hand-written tile map (no map library).
+- **#13:** app icon changed to an amber lightning bolt.
+- **#14:** the poller's timing tests made deterministic (a flaky CI failure).
+- **#15:** larger text, pure black theme, bolt icon on black, no double-tap zoom.
+
+### Decisions since the first plan
+- **US only.** Radar is the NWS MRMS WMS (free, no key, US coverage). RainViewer was rejected: free tier is personal and educational use only. Terms for the NWS WMS endpoints and for CARTO were not confirmed in writing.
+- **CARTO basemap key:** a free non-commercial key, passed at build time from the `production` variable `CARTO_KEY` (`VITE_CARTO_KEY`). It is visible in the page, so it is restricted by Referer to the site in CARTO's dashboard. Without a key the app falls back to the keyless tile URL.
+- **Theme:** pure black `#000` background with neutral grey cards (`--card #1c1c1e`), accents unchanged; `theme-color` and the manifest are `#000000`. This departs from the navy in the approved mock (`docs/design/mock/`) on the user's request; the mock was not updated.
+- **Type scale:** everything is at its original size except the 10-day forecast (17px rows, 15px rain %) and the Tonight's tip card (16px text, 17px title). Sizes are in rem so the system text size applies. Double-tap zoom is off (`touch-action: manipulation`); pinch zoom stays on.
+- **Nothing sensitive in the repo or code.** Keys and tokens come from GitHub `production` secrets and variables only. The privacy check fails on any email address, including third-party contacts.
+- **Open-source map without a library:** keeps the bundle small (about 28 KB gzipped against the 150 KB limit).
+
+### Open items
+- **Push alerts are off in the deployed app.** `VAPID_PUBLIC_KEY` is not set, because the public key was lost and `aws login` was not possible. When ready: sign in with `aws login`, derive the public key from the private key in SSM (print only the public half), run `gh variable set VAPID_PUBLIC_KEY --env production`, then `gh workflow run ci.yml --ref main`. Rotating the pair is the fallback; no subscriptions exist yet.
+- **Not tested on a real phone:** the Map, push delivery, the double-tap zoom fix and the black icon.
+- **Untracked in the main checkout:** `uv.lock` and `scripts/setup_github_env.sh`. Commit them in their own reviewed PR, or delete them.
+- **In flight:** the type-scale follow-up (restore original sizes except the forecast and tip), reviewed locally, then pushed as its own PR.
+
+### Not built, decide or schedule
+- **Map:** Rain/Snow/Wind/Alerts toggles, "Search the map" box, pinch zoom, component tests for the map screens.
+- **Alerts:** an Earlier/history section (needs a backend endpoint to store history).
+- **Settings:** a Units section (low value for a US-only app).
+- **Privacy:** a "delete my data" button that removes the device and its cities from the server. Turning alerts off today removes only the push subscription; the rest expires after 90 days.
+- **Polish:** offline shell, component tests (needs jsdom as a new dev dependency), real-device checks.
+- **Housekeeping:** a read-only free-tier and budget check, and removing the locked leftover agent worktree under `.claude/worktrees`.
+
+### Working rules learned
+- One code PR at a time; prepare the next in a worktree, commit locally, push when the first merges. Docs-only PRs are allowed alongside.
+- Read the end of `make check` (the privacy step) before saying it passed, and check the exit code.
+- Lint workflow files with actionlint before pushing.
+- Merges made with `GITHUB_TOKEN` skip the push run; if a PR merges without one, run `gh workflow run ci.yml --ref main`.
+- Timing tests use fake clocks or events, never wall-clock sleeps.
