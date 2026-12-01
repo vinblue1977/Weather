@@ -1,5 +1,6 @@
 """The poller under stress: cut-off runs, retries, replaced alerts, dead subscriptions and record sizes."""
 
+import threading
 import time
 from typing import Any
 
@@ -26,36 +27,72 @@ def test_pushes_run_in_parallel(table):
     nws = FakeNws()
     nws.set(INDY, [feature()])
     delivered = []
+    # Every push waits for a full set of workers at the barrier, so the run can only finish if that many pushes are in
+    # flight at once (a serial poller times out, the push counts as failed and the asserts below fail). No wall clock.
+    meeting = threading.Barrier(poller.SEND_WORKERS, timeout=30)
 
-    def slow(table_: Any, device: dict, message: dict, **kw: Any) -> str:
-        time.sleep(0.05)
+    def together(table_: Any, device: dict, message: dict, **kw: Any) -> str:
+        meeting.wait()
         delivered.append(device["PK"])
         return "sent"
 
-    started = time.monotonic()
-    assert poller.run(table, nws, NOW, send=slow)["sent"] == 40
-    assert time.monotonic() - started < 1.2  # 40 x 50 ms in a row would be 2 s
+    assert 40 % poller.SEND_WORKERS == 0  # whole rounds at the barrier
+    assert poller.run(table, nws, NOW, send=together)["sent"] == 40
     assert len(set(delivered)) == 40 and len(state(table)["sent"]) == 40
 
 
-def test_no_push_starts_after_the_deadline_and_the_rest_goes_next_run(table):
+def test_no_push_starts_after_the_deadline_and_the_rest_goes_next_run(table, monkeypatch):
     for n in range(64):
         add_device(table, f"d{n}", cities=[("Indianapolis", INDY)])
     nws = FakeNws()
     nws.set(INDY, [feature()])
     delivered: list[str] = []
+    # A fake clock the poller reads for its deadline: it stands still until STOP_AFTER pushes have started, then jumps
+    # past the deadline. Which pushes beat the jump depends on thread timing (at most the other workers' in-flight
+    # ones), but the count is always STOP_AFTER..STOP_AFTER + workers - 1, never 0 and never all 64.
+    stop_after = 10
+    clock = [0.0]
+    lock = threading.Lock()
 
-    def slow(table_: Any, device: dict, message: dict, **kw: Any) -> str:
-        time.sleep(0.1)
-        delivered.append(device["PK"])
+    class FakeTime:  # only monotonic is faked; anything else the poller may use (sleep, time) is the real one
+        monotonic = staticmethod(lambda: clock[0])
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(time, name)
+
+    monkeypatch.setattr(poller, "time", FakeTime())
+
+    def counting(table_: Any, device: dict, message: dict, **kw: Any) -> str:
+        with lock:
+            delivered.append(device["PK"])
+            if len(delivered) >= stop_after:
+                clock[0] = 100.0  # past the deadline of 50
         return "sent"
 
-    first = poller.run(table, nws, NOW, send=slow, deadline=time.monotonic() + 0.25)
-    assert 0 < first["sent"] < 64
+    first = poller.run(table, nws, NOW, send=counting, deadline=50.0)
+    assert stop_after <= first["sent"] < stop_after + poller.SEND_WORKERS
+    assert len(delivered) == first["sent"]  # nothing started after the deadline
     assert len(state(table)["sent"]) == first["sent"]  # exactly what went out is recorded
-    poller.run(table, nws, NOW + 60, send=slow, deadline=time.monotonic() + 30)
+    clock[0] = 0.0  # next run: the deadline is far away again
+
+    def plain(table_: Any, device: dict, message: dict, **kw: Any) -> str:
+        with lock:
+            delivered.append(device["PK"])
+        return "sent"
+
+    poller.run(table, nws, NOW + 60, send=plain, deadline=50.0)
     assert sorted(delivered) == sorted(set(delivered)) and len(delivered) == 64  # nobody got it twice
     assert len(state(table)["sent"]) == 64
+
+
+def test_the_default_deadline_is_the_send_window(table, monkeypatch):
+    add_device(table, cities=[("Indianapolis", INDY)])
+    nws = FakeNws()
+    nws.set(INDY, [feature()])
+    monkeypatch.setattr(poller, "SEND_WINDOW", -1.0)  # a window that is already over when the run starts
+    assert poller.run(table, nws, NOW, send=lambda *a, **k: "sent")["sent"] == 0
+    monkeypatch.setattr(poller, "SEND_WINDOW", 60.0)
+    assert poller.run(table, nws, NOW + 60, send=lambda *a, **k: "sent")["sent"] == 1
 
 
 def test_state_is_saved_after_each_alert_not_at_the_end(table):

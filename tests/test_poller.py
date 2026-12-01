@@ -1,7 +1,7 @@
 """The alert poller against a fake table and fake NWS: new, upgrade, update, cancel, duplicate, expired, filtering, dedupe."""
 
 import logging
-import time
+import threading
 from typing import Any
 
 import pytest
@@ -341,17 +341,22 @@ def test_too_many_points_are_polled_in_rotation(table, pushes, monkeypatch):
 
 
 def test_slow_nws_does_not_hold_up_the_run(table, pushes, monkeypatch):
-    monkeypatch.setattr(poller, "FETCH_BUDGET", 0.1)
+    monkeypatch.setattr(poller, "FETCH_BUDGET", 1.0)
     add_device(table, cities=[("Indianapolis", INDY), ("Chicago", CHICAGO)])
+    stuck = threading.Event()  # Chicago's fetch hangs until the test lets go, so it can never beat the budget
+    chicago_returned = []
 
     def slow(point: str) -> list[dict[str, Any]]:
         if point == point_key(*CHICAGO):
-            time.sleep(0.6)
+            stuck.wait(5)  # a poller that waited for this fetch would see it return and fail the assert below
+            chicago_returned.append(True)
         return [feature()] if point == point_key(*INDY) else []
 
-    started = time.monotonic()
-    stats = poller.run(table, slow, NOW, send=pushes)
-    assert time.monotonic() - started < 0.5 and stats["sent"] == 1
+    try:
+        stats = poller.run(table, slow, NOW, send=pushes)
+        assert not chicago_returned and stats["sent"] == 1  # the run finished while Chicago was still hanging
+    finally:
+        stuck.set()
 
 
 def test_no_cities_means_nothing_to_do(table, pushes):
