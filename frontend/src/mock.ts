@@ -76,35 +76,44 @@ export function sampleForecast(lat: number, lon: number): Forecast {
     const d = new Date(Date.UTC(base.getFullYear(), base.getMonth(), base.getDate() + offset));
     return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
   };
-  const hours: Hour[] = Array.from({ length: 48 }, (_, i) => {
-    const hour = (16 + i) % 24;
-    const day = Math.floor((16 + i) / 24);
-    const mild = kind === 'sunny' ? 78 : kind === 'snow' ? 24 : kind === 'light-rain' ? 46 : kind === 'partly' ? 63 : 54;
-    const temp = Math.round(mild - (kind === 'rain-snow' ? Math.min(i, 9) * 3 : 0) + 4 * Math.sin(((hour - 9) / 24) * 2 * Math.PI));
+  const mild = kind === 'sunny' ? 78 : kind === 'snow' ? 24 : kind === 'light-rain' ? 46 : kind === 'partly' ? 63 : 54;
+  /** The hour `k` after the 4 PM start (negative = earlier today). */
+  const hourAt = (k: number): Hour => {
+    const j = 16 + k;
+    const hour = j % 24;
+    const day = Math.floor(j / 24);
+    const i = Math.max(k, 0);
+    const wave = 4 * Math.sin(((hour - 9) / 24) * 2 * Math.PI);
+    const temp = Math.round(mild - (kind === 'rain-snow' ? Math.min(i, 9) * 3 : 0) + wave + (day >= 2 ? [0, 2, -3, 4, 1, -2, 3, 0][day % 8] ?? 0 : 0));
     let rain = 0;
     let snow = 0;
     let code = kind === 'sunny' ? 0 : kind === 'partly' ? 2 : 3;
-    if (kind === 'rain-snow' && i < 14) {
-      if (i < 5) { rain = 0.08; code = 63; } else { snow = 0.25; code = 73; }
+    if (k >= 0) {
+      if (kind === 'rain-snow' && i < 14) {
+        if (i < 5) { rain = 0.08; code = 63; } else { snow = 0.25; code = 73; }
+      }
+      if (kind === 'snow' && i < 20) { snow = 0.12; code = 85; }
+      if (kind === 'light-rain' && i < 16) { rain = 0.03; code = 61; }
+      if (day >= 3 && day % 3 === 0 && hour >= 12 && hour < 18 && kind !== 'sunny') { rain = 0.05; code = 61; }
     }
-    if (kind === 'snow' && i < 20) { snow = 0.12; code = 85; }
-    if (kind === 'light-rain' && i < 16) { rain = 0.03; code = 61; }
     const wet = rain + snow > 0;
     return {
       time: `${ymd(day)}T${pad(hour)}:00`,
       temp,
       feels: temp - 5,
-      pop: wet ? 90 - i : kind === 'rain-snow' ? 30 : 5,
+      pop: wet ? Math.max(90 - i, 30) : kind === 'rain-snow' && day < 2 ? 30 : 5,
       rain,
       snow,
-      wind: kind === 'rain-snow' ? 24 : 9,
-      gust: kind === 'rain-snow' ? 38 : 15,
+      wind: (kind === 'rain-snow' && day < 2 ? 24 : 9) + (hour % 5),
+      gust: (kind === 'rain-snow' && day < 2 ? 38 : 15) + (hour % 7),
       dir: 225,
       code,
       humidity: wet ? 88 : 55,
       dew: temp - 4,
     };
-  });
+  };
+  const allHours: Hour[] = Array.from({ length: 240 }, (_, j) => hourAt(j - 16));
+  const hours = allHours.slice(16, 16 + 48);
   const first = hours[0] as Hour;
   const names: Record<Kind, number[]> = {
     'rain-snow': [63, 73, 0, 2, 80, 3, 3, 2, 0, 1],
@@ -116,20 +125,28 @@ export function sampleForecast(lat: number, lon: number): Forecast {
   const codes = names[kind];
   const days = codes.map((code, i) => {
     const hi = Math.round(first.temp + 4 + ([0, -16, -10, -3, 0, 2, -4, 3, 5, 1][i] ?? 0) * (kind === 'rain-snow' ? 1 : 0.3));
+    const snowy = code === 71 || code === 73 || code === 85;
+    const rainy = code >= 61 && !snowy;
+    const dayHrs = allHours.filter((h) => h.time.startsWith(ymd(i)));
     return {
       date: ymd(i),
       code,
       hi,
       lo: hi - (kind === 'rain-snow' ? 22 : 12) + (i % 3),
       pop: code >= 61 ? 80 - i * 4 : code === 3 ? 10 : 0,
-      rain: 0,
-      snow: 0,
+      rain: rainy ? 0.1 + (i % 3) * 0.1 : 0,
+      snow: snowy ? 1.5 : 0,
+      sunrise: `${ymd(i)}T07:0${i % 10}`,
+      sunset: `${ymd(i)}T17:1${i % 10}`,
+      windMax: Math.max(...dayHrs.map((h) => h.wind ?? 0)),
+      gustMax: Math.max(...dayHrs.map((h) => h.gust ?? 0)),
     };
   });
   return {
     fetchedAt: Date.now(),
     current: { time: first.time, temp: first.temp, feels: first.feels, humidity: first.humidity, code: first.code, isDay: true, wind: first.wind, gust: first.gust, dir: first.dir },
     hours,
+    allHours,
     days,
   };
 }

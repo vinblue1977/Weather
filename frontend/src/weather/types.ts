@@ -40,6 +40,12 @@ export interface Day {
   pop: number | null;
   rain: number | null;
   snow: number | null;
+  /** Local `YYYY-MM-DDTHH:MM`; null when the API did not send it. */
+  sunrise: string | null;
+  sunset: string | null;
+  /** Highest hourly wind and gust that day, mph; null when unknown. */
+  windMax: number | null;
+  gustMax: number | null;
 }
 
 export interface Forecast {
@@ -48,6 +54,8 @@ export interface Forecast {
   current: Current;
   /** Starts at the current hour. */
   hours: Hour[];
+  /** Every hour of every forecast day, from midnight of day one; day details are cut from this. */
+  allHours: Hour[];
   days: Day[];
 }
 

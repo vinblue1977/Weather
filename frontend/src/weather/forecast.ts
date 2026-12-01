@@ -13,7 +13,7 @@ const CURRENT = [
 ];
 const DAILY = [
   'weather_code', 'temperature_2m_max', 'temperature_2m_min', 'precipitation_probability_max', 'rain_sum',
-  'snowfall_sum', 'showers_sum',
+  'snowfall_sum', 'showers_sum', 'sunrise', 'sunset', 'wind_speed_10m_max', 'wind_gusts_10m_max',
 ];
 
 export function buildForecastUrl(lat: number, lon: number): string {
@@ -29,7 +29,6 @@ export function buildForecastUrl(lat: number, lon: number): string {
     precipitation_unit: 'inch',
     timezone: 'auto',
     forecast_days: '10',
-    forecast_hours: '48',
   });
   return `${BASE}?${q.toString()}`;
 }
@@ -63,6 +62,11 @@ function strAt(col: Column, i: number): string {
   const v = col[i];
   if (typeof v === 'string' && v.length > 0) return v;
   throw new WeatherError('bad-response');
+}
+
+function optStr(col: Column, i: number): string | null {
+  const v = col[i];
+  return typeof v === 'string' && v.length > 0 ? v : null;
 }
 
 function scalar(block: Record<string, unknown>, key: string, fallback?: number): number {
@@ -133,7 +137,8 @@ export function parseForecast(json: unknown, now: number): Forecast {
   const nowHour = `${current.time.slice(0, 13)}:00`;
   const start = all.findIndex((x) => x.time >= nowHour);
   if (start < 0) throw new WeatherError('bad-response');
-  const hours = all.slice(start);
+  // The home screen works on the next 48 hours; day details use every hour (`allHours`).
+  const hours = all.slice(start, start + 48);
 
   const d = json.daily;
   const dates = column(d, 'time');
@@ -145,6 +150,10 @@ export function parseForecast(json: unknown, now: number): Forecast {
     rain: column(d, 'rain_sum'),
     snow: column(d, 'snowfall_sum'),
     showers: Array.isArray(d.showers_sum) ? (d.showers_sum as Column) : [],
+    sunrise: Array.isArray(d.sunrise) ? (d.sunrise as Column) : [],
+    sunset: Array.isArray(d.sunset) ? (d.sunset as Column) : [],
+    windMax: Array.isArray(d.wind_speed_10m_max) ? (d.wind_speed_10m_max as Column) : [],
+    gustMax: Array.isArray(d.wind_gusts_10m_max) ? (d.wind_gusts_10m_max as Column) : [],
   };
   const days: Day[] = dates.map((_, i) => ({
     date: strAt(dates, i),
@@ -154,10 +163,14 @@ export function parseForecast(json: unknown, now: number): Forecast {
     pop: optAt(dcols.pop, i),
     rain: addOpt(optAt(dcols.rain, i), optAt(dcols.showers, i)),
     snow: optAt(dcols.snow, i),
+    sunrise: optStr(dcols.sunrise, i),
+    sunset: optStr(dcols.sunset, i),
+    windMax: optAt(dcols.windMax, i),
+    gustMax: optAt(dcols.gustMax, i),
   }));
 
   if (hours.length < 6 || days.length < 1) throw new WeatherError('bad-response');
-  return { fetchedAt: now, current, hours, days };
+  return { fetchedAt: now, current, hours, allHours: all, days };
 }
 
 export async function fetchForecast(

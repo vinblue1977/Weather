@@ -118,3 +118,36 @@ describe('fetchForecast', () => {
     expect(f).not.toHaveBeenCalled();
   });
 });
+
+describe('day detail data', () => {
+  it('asks for every hour of the 10 days plus sunrise, sunset and daily wind maxima', () => {
+    const url = new URL(buildForecastUrl(35.78, -78.64));
+    expect(url.searchParams.get('forecast_hours')).toBeNull();
+    const daily = url.searchParams.get('daily') ?? '';
+    for (const key of ['sunrise', 'sunset', 'wind_speed_10m_max', 'wind_gusts_10m_max']) expect(daily).toContain(key);
+  });
+
+  it('keeps every hour in allHours but only the next 48 from now in hours', () => {
+    const times = Array.from({ length: 60 }, (_, i) => `2026-11-${String(29 + Math.floor((i + 14) / 24)).padStart(2, '0')}T${String((14 + i) % 24).padStart(2, '0')}:00`);
+    const n = times.length;
+    const base = sample();
+    const f = parseForecast(
+      sample({ hourly: { ...base.hourly, time: times, ...Object.fromEntries(Object.keys(base.hourly).filter((k) => k !== 'time').map((k) => [k, Array(n).fill(50)])) } }),
+      0,
+    );
+    expect(f.allHours).toHaveLength(60);
+    expect(f.hours).toHaveLength(48);
+    expect(f.hours[0]?.time).toBe('2026-11-29T16:00');
+  });
+
+  it('reads sunrise, sunset and wind maxima, and keeps missing ones null', () => {
+    const base = sample();
+    const f = parseForecast(
+      sample({ daily: { ...base.daily, sunrise: ['2026-11-29T06:52', null], sunset: ['2026-11-29T17:11'], wind_speed_10m_max: [24, null], wind_gusts_10m_max: [38] } }),
+      0,
+    );
+    expect(f.days[0]).toMatchObject({ sunrise: '2026-11-29T06:52', sunset: '2026-11-29T17:11', windMax: 24, gustMax: 38 });
+    expect(f.days[1]).toMatchObject({ sunrise: null, sunset: null, windMax: null, gustMax: null });
+    expect(parseForecast(sample(), 0).days[0]).toMatchObject({ sunrise: null, windMax: null });
+  });
+});
