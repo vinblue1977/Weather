@@ -7,7 +7,7 @@ import { useCities, useOnline } from '../hooks';
 import { zoomBy, type View } from '../map/geo';
 import { ATTRIBUTION, frameLabel, frameOffsets, frameTime, inRadarCoverage, needsRefresh, radarStatus, REFRESH_MS, STATUS_TEXT } from '../map/radar';
 import { MapSearch } from '../map/MapSearch';
-import { placeLabel, placeToView } from '../map/search';
+import { addNote, pickedAfterEdit, placeLabel, placeToView } from '../map/search';
 import { TileMap, type TileCounts } from '../map/TileMap';
 import type { Place } from '../weather/types';
 import '../map/map.css';
@@ -38,6 +38,7 @@ export function MapScreen() {
   const [searchText, setSearchText] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [picked, setPicked] = useState<Place | null>(null);
+  const [note, setNote] = useState('');
 
   // The newest frames move on every 5 minutes: recompute on a timer and when the app comes back to the foreground.
   useEffect(() => {
@@ -70,6 +71,7 @@ export function MapScreen() {
     setSearchText('');
     setSearchOpen(false);
     setPicked(null);
+    setNote('');
   };
   const pick = (c: City) => {
     clearSearch();
@@ -78,6 +80,7 @@ export function MapScreen() {
   };
   const pickPlace = (p: Place) => {
     setPicked(p);
+    setNote('');
     setSearchText(placeLabel(p));
     setSearchOpen(false);
     setView(placeToView(p, searchText));
@@ -88,7 +91,7 @@ export function MapScreen() {
     setView(viewFor(city));
   };
   const savePicked = () => {
-    if (picked) cityStore.add({ name: picked.name, state: picked.state, lat: picked.lat, lon: picked.lon });
+    if (picked) setNote(addNote(cityStore.add({ name: picked.name, state: picked.state, lat: picked.lat, lon: picked.lon })));
   };
   const pickedSaved = picked ? cityStore.has(picked.lat, picked.lon) : false; // re-evaluated when the saved cities change
   const covered = inRadarCoverage(view.lat, view.lon);
@@ -109,9 +112,12 @@ export function MapScreen() {
         onText={(t) => {
           setSearchText(t);
           setSearchOpen(true);
+          setPicked((p) => pickedAfterEdit(p, t));
+          setNote('');
         }}
         open={searchOpen}
         online={online}
+        picked={picked !== null}
         onPick={pickPlace}
         onClear={resetSearch}
       />
@@ -121,6 +127,7 @@ export function MapScreen() {
           {pickedSaved ? <span class="ok">Saved</span> : <button type="button" class="mini" onClick={savePicked}>Add to my cities</button>}
         </div>
       )}
+      {picked && note ? <p class="hint" role="status">{note}</p> : null}
       {cities.length > 1 && (
         <div class="seg-tabs scroll" role="group" aria-label="City">
           {cities.map((c) => (

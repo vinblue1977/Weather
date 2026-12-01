@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { MAX_ZOOM, MIN_ZOOM } from './geo';
-import { CITY_SEARCH_ZOOM, placeLabel, placeToView, searchPhase, searchZoom, ZIP_SEARCH_ZOOM } from './search';
+import { addNote, CITY_SEARCH_ZOOM, effectiveStatus, pickedAfterEdit, placeLabel, placeToView, searchPhase, searchZoom, ZIP_SEARCH_ZOOM } from './search';
 
 const raleigh = { name: 'Raleigh', state: 'NC', stateName: 'North Carolina', lat: 35.7721, lon: -78.6386 };
 
@@ -47,5 +47,39 @@ describe('searchPhase', () => {
     expect(searchPhase({ ...base, status: 'error' })).toBe('error');
     expect(searchPhase({ ...base, status: 'done', count: 0 })).toBe('empty');
     expect(searchPhase({ ...base, status: 'done', count: 2 })).toBe('results');
+  });
+});
+
+describe('pickedAfterEdit', () => {
+  it('keeps the pick while the text is its label and drops it on any edit or clear', () => {
+    expect(pickedAfterEdit(raleigh, 'Raleigh, North Carolina')).toBe(raleigh);
+    expect(pickedAfterEdit(raleigh, 'Raleigh, North Carolin')).toBeNull();
+    expect(pickedAfterEdit(raleigh, '')).toBeNull();
+    expect(pickedAfterEdit(null, 'Raleigh')).toBeNull();
+  });
+});
+
+describe('effectiveStatus', () => {
+  const base = { status: 'done' as const, settledFor: 'Raleigh', text: 'Raleigh', enabled: true };
+
+  it('shows the settled status only for the text it was fetched for', () => {
+    expect(effectiveStatus(base)).toBe('done');
+    expect(effectiveStatus({ ...base, status: 'error' })).toBe('error');
+    expect(effectiveStatus({ ...base, text: 'Raleig' })).toBe('loading');
+    expect(effectiveStatus({ ...base, status: 'idle', settledFor: null })).toBe('loading');
+  });
+
+  it('is idle when disabled (offline or a place is picked) or the text is not searchable', () => {
+    expect(effectiveStatus({ ...base, enabled: false })).toBe('idle');
+    expect(effectiveStatus({ ...base, text: 'R' })).toBe('idle');
+  });
+});
+
+describe('addNote', () => {
+  it('explains a full list and a bad place, and is silent on success', () => {
+    expect(addNote('full')).toContain('full');
+    expect(addNote('invalid')).toContain('could not');
+    expect(addNote('added')).toBe('');
+    expect(addNote('duplicate')).toBe('');
   });
 });

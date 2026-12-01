@@ -32,8 +32,8 @@ describe('SearchPanel', () => {
     const onRetry = vi.fn();
     const v = SearchPanel({ phase: 'error', results: [], onPick: vi.fn(), onRetry }) as Node;
     expect(v.props.role).toBe('alert');
-    const kids = v.props.children as Node[];
-    kids[2]?.props.onClick?.();
+    const retry = (v.props.children as Node[]).find((k) => k.type === 'button');
+    retry?.props.onClick?.();
     expect(onRetry).toHaveBeenCalled();
   });
 });

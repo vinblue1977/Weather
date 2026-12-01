@@ -30,8 +30,8 @@ export function SearchPanel({ phase, results, onPick, onRetry }: PanelProps) {
     case 'results':
       return (
         <ul class="sresults" aria-label="Search results">
-          {results.map((p) => (
-            <li key={`${p.lat},${p.lon}`}>
+          {results.map((p, i) => (
+            <li key={`${i}:${p.lat},${p.lon}`}>
               <button type="button" onClick={() => onPick(p)}>
                 <span class="nm">{placeLabel(p)}</span>
                 {p.county ? <span class="ds">{p.county}</span> : null}

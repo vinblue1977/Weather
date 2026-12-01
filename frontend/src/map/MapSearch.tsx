@@ -8,14 +8,16 @@ interface Props {
   onText: (t: string) => void;
   open: boolean;
   online: boolean;
+  /** A place is picked: the text is its label, so do not search for it. */
+  picked: boolean;
   onPick: (p: Place) => void;
   onClear: () => void;
 }
 
 /** "Search the map": a US city or ZIP box. Uses the same search (and debounce) as Add city. */
-export function MapSearch({ text, onText, open, online, onPick, onClear }: Props) {
-  const { results, status, retry } = usePlaceSearch(text, online);
-  const phase = searchPhase({ text, open, online, status, count: results.length });
+export function MapSearch({ text, onText, open, online, picked, onPick, onClear }: Props) {
+  const { results, status, retry } = usePlaceSearch(text, online && !picked);
+  const phase = searchPhase({ text, open: open && !picked, online, status, count: results.length });
   return (
     <div class="mapsearch">
       <label class="search focus">

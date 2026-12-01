@@ -1,3 +1,4 @@
+import { MAX_CITIES, type AddResult } from '../cities';
 import { parseQuery } from '../weather/validate';
 import type { Place } from '../weather/types';
 import { clampZoom, type View } from './geo';
@@ -34,4 +35,23 @@ export function searchPhase(opts: { text: string; open: boolean; online: boolean
   if (opts.status === 'error') return 'error';
   if (opts.status === 'done') return opts.count > 0 ? 'results' : 'empty';
   return 'hidden';
+}
+
+/** Editing the text after a pick drops the pick (pin, bar, label), so a stale place can never be saved. */
+export function pickedAfterEdit<T extends Pick<Place, 'name' | 'state' | 'stateName'>>(picked: T | null, text: string): T | null {
+  return picked && text === placeLabel(picked) ? picked : null;
+}
+
+/** The status to show: results that were fetched for an older text count as still loading. */
+export function effectiveStatus(opts: { status: SearchStatus; settledFor: string | null; text: string; enabled: boolean }): SearchStatus {
+  if (!opts.enabled || !parseQuery(opts.text)) return 'idle';
+  if (opts.status === 'idle' || opts.settledFor !== opts.text) return 'loading';
+  return opts.status;
+}
+
+/** The calm note after "Add to my cities" (empty on success). */
+export function addNote(r: AddResult): string {
+  if (r === 'full') return `Your city list is full (${MAX_CITIES}). Remove one to add another.`;
+  if (r === 'invalid') return 'That place could not be saved.';
+  return '';
 }
