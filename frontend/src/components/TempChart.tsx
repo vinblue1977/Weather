@@ -21,18 +21,44 @@ function label(v: number, m: Metric): string {
   return m === 'temp' ? `${Math.round(v)}°` : m === 'pop' ? `${Math.round(v)}%` : `${Math.round(v)}`;
 }
 
+/** The user's text size relative to the 16px default; 1 when unknown. */
+export function rootScale(rootPx: number): number {
+  return Number.isFinite(rootPx) && rootPx > 0 ? rootPx / 16 : 1;
+}
+
+/**
+ * Font size in viewBox units that renders at `cssPx` (scaled by the text-size setting) on a card `cardPx` wide.
+ * Clamped so narrow cards do not blow the labels up until they collide.
+ */
+export function labelUnits(cssPx: number, scale: number, cardPx: number): number {
+  const units = (cssPx * scale * W) / (cardPx > 0 ? cardPx : W);
+  return Math.min(Math.max(units, 10), 16 * Math.max(scale, 1));
+}
+
 /** Curve plus precipitation bars for the next 24 hours, drawn as plain SVG. */
 export function TempChart({ hours, metric }: { hours: Hour[]; metric: Metric }) {
-  // The SVG scales with its card, so label sizes are set in viewBox units that come out as a fixed number of CSS px.
+  // The SVG scales with its card, so label sizes are set in viewBox units that come out as a fixed number of CSS px
+  // (times the user's text-size setting, read from the root font size).
   const ref = useRef<SVGSVGElement>(null);
   const [px, setPx] = useState(W);
+  const [scale, setScale] = useState(1);
+  const drawn = hours.length >= 2;
   useEffect(() => {
     const el = ref.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => setPx(el.getBoundingClientRect().width || W));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [hours.length]);
+    if (!drawn || !el) return;
+    const measure = () => {
+      setPx(el.getBoundingClientRect().width || W);
+      setScale(rootScale(parseFloat(getComputedStyle(document.documentElement).fontSize)));
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    ro?.observe(el);
+    return () => {
+      window.removeEventListener('resize', measure);
+      ro?.disconnect();
+    };
+  }, [drawn]);
   const win = hours.slice(0, HOURS);
   if (win.length < 2) return null;
   const raw = win.map((h) => value(h, metric));
@@ -76,12 +102,12 @@ export function TempChart({ hours, metric }: { hours: Hour[]; metric: Metric }) 
           <rect x={x(i) - 2} y={BASE - bar} width={step * GROUP - 10} height={bar} rx="4" fill={wet === 'snow' ? '#8aa0c0' : '#4c8df6'} opacity=".85" />
         ) : null;
       })}
-      <g font-size={(14 * W) / px} fill="#e8eaed" text-anchor="middle">
+      <g font-size={labelUnits(14, scale, px)} fill="#e8eaed" text-anchor="middle">
         {marks.map((i) => (
           <text x={Math.min(Math.max(x(i), 16), W - 16)} y={Math.max(top(i) - 9, 12)}>{label(vals[i] ?? 0, metric)}</text>
         ))}
       </g>
-      <g font-size={(13 * W) / px} fill="#9aa4b2" text-anchor="middle">
+      <g font-size={labelUnits(13, scale, px)} fill="#9aa4b2" text-anchor="middle">
         {ticks.map((i) => (
           <text x={Math.min(Math.max(x(i), 14), W - 14)} y="143">{i === 0 ? 'Now' : fmtHour(win[i]?.time ?? '')}</text>
         ))}
