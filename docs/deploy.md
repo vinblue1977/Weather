@@ -74,6 +74,8 @@ gh secret set AWS_DEPLOY_ROLE_ARN --env production --repo "$REPO"   # the GitHub
 gh secret set ALERT_EMAIL --env production --repo "$REPO"           # the same address as in step 3
 ```
 
+Or run `scripts/setup_github_env.sh` from the repo root after the first deploy: it does this step and the variables in the next step from `cdk-outputs.json`, and prompts for the alert email.
+
 Variables come after step 5 (they need the outputs of a second deploy to take effect). Repository-level secrets would also work; the workflows read `secrets.*` from the `production` environment first.
 
 ## 5. The two origins (why the second deploy)
