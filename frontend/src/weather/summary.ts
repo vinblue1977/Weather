@@ -21,6 +21,49 @@ export function fmtHour(time: string): string {
   return `${h12} ${hour < 12 ? 'AM' : 'PM'}`;
 }
 
+/** "2026-11-29T06:52" -> "6:52 AM"; empty when it does not parse. */
+export function fmtClock(time: string | null): string {
+  const m = time ? /^\d{4}-\d{2}-\d{2}T(\d{2}):(\d{2})/.exec(time) : null;
+  if (!m) return '';
+  const hour = Number(m[1]);
+  const h12 = hour % 12 === 0 ? 12 : hour % 12;
+  return `${h12}:${m[2]} ${hour < 12 ? 'AM' : 'PM'}`;
+}
+
+/** The hours that fall on a local date (`YYYY-MM-DD`), in order. */
+export function dayHours(all: Hour[], date: string): Hour[] {
+  return all.filter((h) => h.time.startsWith(`${date}T`));
+}
+
+/** Inches for people: "None" under 0.005, one decimal from 0.1 up, two below; "–" when unknown. */
+export function fmtAmount(inches: number | null): string {
+  if (inches === null) return '–';
+  if (inches < 0.005) return 'None';
+  return `${inches >= 0.1 ? inches.toFixed(1) : inches.toFixed(2)} in`;
+}
+
+/** The day's strongest wind and gust: the daily maxima when sent, else the hourly ones; null when unknown. */
+export function dayWind(day: Day, hours: Hour[]): { wind: number | null; gust: number | null } {
+  const max = (vals: (number | null)[]): number | null => {
+    const known = vals.filter((v): v is number => v !== null);
+    return known.length > 0 ? Math.max(...known) : null;
+  };
+  return {
+    wind: day.windMax ?? max(hours.map((h) => h.wind)),
+    gust: day.gustMax ?? max(hours.map((h) => h.gust)),
+  };
+}
+
+/** The direction (degrees) at the hour with the strongest wind, earliest on a tie; null when no hour has both. */
+export function peakWindDir(hours: Hour[]): number | null {
+  let best: Hour | null = null;
+  for (const h of hours) {
+    if (h.wind === null || h.dir === null) continue;
+    if (best === null || h.wind > (best.wind ?? -1)) best = h;
+  }
+  return best?.dir ?? null;
+}
+
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export function weekday(date: string): string {

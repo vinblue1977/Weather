@@ -2,10 +2,11 @@ import type { City } from '../cities';
 import { AlertBanner } from '../components/AlertBanner';
 import { Header } from '../components/Header';
 import { Loading, RetryCard } from '../components/Status';
+import { ForecastDay } from '../components/ForecastDay';
 import { TempChart, type Metric } from '../components/TempChart';
 import { useActiveAlerts, useCities, useForecasts } from '../hooks';
 import { describeCode } from '../weather/codes';
-import { chips, headline, tiles, tonightTip, tempRange, weekday } from '../weather/summary';
+import { chips, headline, tiles, tonightTip, tempRange } from '../weather/summary';
 import type { Forecast } from '../weather/types';
 import { cityStore } from '../data';
 import { useMemo, useState } from 'preact/hooks';
@@ -54,13 +55,14 @@ function CityToday({ city }: { city: City }) {
     <>
       <Header left={<Menu />} title={city.name} sub={f ? `Updated ${updated(f.fetchedAt)}${stale[city.id] ? " · Couldn't refresh" : ''}` : undefined} right={<Plus />} />
       <AlertBanner alerts={alerts.byCity[city.id]} />
-      {f ? <Body f={f} metric={metric} setMetric={setMetric} /> : failed[city.id] ? <RetryCard onRetry={retry} /> : <Loading what="forecast" />}
+      {f ? <Body key={city.id} f={f} metric={metric} setMetric={setMetric} /> : failed[city.id] ? <RetryCard onRetry={retry} /> : <Loading what="forecast" />}
     </>
   );
 }
 
 function Body({ f, metric, setMetric }: { f: Forecast; metric: Metric; setMetric: (m: Metric) => void }) {
   const cond = describeCode(f.current.code, f.current.isDay);
+  const [openDay, setOpenDay] = useState<string | null>(null);
   const today = f.days[0];
   const t = tiles(f.current, f.hours);
   const tip = tonightTip(f.hours);
@@ -107,13 +109,7 @@ function Body({ f, metric, setMetric }: { f: Forecast; metric: Metric; setMetric
       <section class="card fc">
         <h2>10-day forecast</h2>
         {f.days.map((d, i) => (
-          <div class="d">
-            <b>{i === 0 ? 'Today' : weekday(d.date)}</b>
-            <div aria-hidden="true">{describeCode(d.code).emoji}</div>
-            <div class="p">{d.pop === null ? '–' : d.pop >= 10 ? `${Math.round(d.pop)}%` : ''}</div>
-            <div class="r"><i style={{ left: `${((d.lo - range.min) / span) * 100}%`, right: `${100 - ((d.hi - range.min) / span) * 100}%` }} /></div>
-            <div class="tt"><b>{Math.round(d.hi)}°</b> {Math.round(d.lo)}°</div>
-          </div>
+          <ForecastDay day={d} index={i} allHours={f.allHours} min={range.min} span={span} open={openDay === d.date} onToggle={() => setOpenDay(openDay === d.date ? null : d.date)} />
         ))}
       </section>
     </>

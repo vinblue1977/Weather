@@ -126,10 +126,10 @@ svg text { font-family: inherit; }
 .tip span { font-size: 2.25rem; line-height: 1; flex: none; }
 .tip small { display: block; color: var(--mute); font-size: var(--fs-tip); margin-top: 4px; line-height: 1.4; }
 
-.d { display: grid; grid-template-columns: 3.4rem 1.75rem 3rem minmax(2rem, 1fr) 6.25rem; align-items: center; gap: 8px; padding: 11px 0; font-size: var(--fs-fc-row); }
+.d { display: grid; grid-template-columns: 3.4rem 1.75rem 2.75rem minmax(2rem, 1fr) 6.75rem; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 11px 0; text-align: left; font-size: var(--fs-fc-row); }
 /* The forecast card's width in rem shrinks with narrow screens and with large text; degrade in steps. */
-@container (max-width: 18.5rem) {
-  .d { grid-template-columns: 3.1rem 1.5rem 2.8rem minmax(0, 1fr) 5.4rem; gap: 4px; font-size: var(--fs-fc-row); }
+@container (max-width: 18.75rem) {
+  .d { grid-template-columns: 3.1rem 1.5rem 2.8rem minmax(0, 1fr) 6.2rem; gap: 4px; font-size: var(--fs-fc-row); }
   .d .tt { font-size: var(--fs-fc-row); }
 }
 @container (max-width: 15rem) {
@@ -137,7 +137,15 @@ svg text { font-family: inherit; }
   .d .r, .d .p { display: none; }
   .d .tt { white-space: normal; }
 }
-.d + .d { border-top: 1px solid var(--line); }
+.dw + .dw { border-top: 1px solid var(--line); }
+.chev { display: inline-block; width: 1.1rem; text-align: right; color: var(--mute); transition: transform .15s; }
+.chev.up { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .chev { transition: none; } }
+.dp { background: var(--well); border-radius: 16px; padding: 12px 14px; margin: 0 0 12px; }
+.dh { font-size: var(--fs-fc-row); font-weight: 500; margin-bottom: 6px; }
+.sts { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); gap: 12px 10px; margin-top: 10px; }
+.sl { font-size: .8125rem; color: var(--mute); }
+.sv { font-size: var(--fs-fc-row); font-weight: 500; }
 .d .p { font-size: var(--fs-fc-small); color: var(--rain); text-align: right; }
 .r { height: 5px; border-radius: 3px; background: var(--line); position: relative; }
 .r i { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: linear-gradient(90deg, #6ea0ff, #f6a56f); }
