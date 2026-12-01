@@ -69,6 +69,14 @@ describe('MapScreen', () => {
     expect(box.textContent).toContain('Add a city to start the map there.');
   });
 
+  it('shows the radar legend, including very light echoes, and says radar cannot tell rain from snow', () => {
+    mount(<MapScreen />);
+
+    const items = [...box.querySelectorAll('[aria-label="Radar intensity"] span')].map((s) => s.textContent);
+    expect(items).toEqual(['Very light', 'Light', 'Moderate', 'Heavy', 'Intense']);
+    expect(box.textContent).toContain('not whether it is rain or snow');
+  });
+
   it('switches saved cities, zooms, plays radar frames, and handles radar status transitions', () => {
     data.cityStore.add({ name: 'Raleigh', state: 'NC', lat: 35.7721, lon: -78.6386 });
     data.cityStore.add({ name: 'Austin', state: 'TX', lat: 30.2672, lon: -97.7431 });

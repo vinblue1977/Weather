@@ -178,6 +178,7 @@ export function MapScreen() {
         />
         <div class="tl"><span>1 hour ago</span><span>Latest</span></div>
         <div class="leg" aria-label="Radar intensity">
+          <span><i class="l0" />Very light</span>
           <span><i class="l1" />Light</span>
           <span><i class="l2" />Moderate</span>
           <span><i class="l3" />Heavy</span>
@@ -185,6 +186,7 @@ export function MapScreen() {
         </div>
       </div>
       {!city && <p class="hint">Add a city to start the map there. <a href="#/cities/add">Add a city</a></p>}
+      <p class="hint">Radar shows how intense the precipitation is, not whether it is rain or snow. Check the temperature: near or below freezing, pale blue is usually snow.</p>
       <p class="hint attr">{ATTRIBUTION}</p>
     </>
   );
