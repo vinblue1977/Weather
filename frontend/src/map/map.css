@@ -3,6 +3,7 @@
 .tmap:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .tile { position: absolute; width: 256px; height: 256px; max-width: none; pointer-events: none; }
 .tile.radar { opacity: .85; }
+.tile.radar.wait { visibility: hidden; }
 .pin { position: absolute; transform: translate(-6px, -6px); pointer-events: none; display: flex; align-items: center; gap: 6px; font-size: 0.75rem; font-weight: 600; white-space: nowrap; text-shadow: 0 0 4px #000, 0 0 2px #000; }
 .pin i { width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 3px solid var(--bg); box-sizing: content-box; margin: -3px; flex: none; }
 .zoom { position: absolute; right: 12px; top: 12px; display: flex; flex-direction: column; gap: 6px; }

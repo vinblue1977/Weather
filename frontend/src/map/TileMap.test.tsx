@@ -74,6 +74,12 @@ describe('TileMap', () => {
 
     act(() => {
       radarImgs[0]?.dispatchEvent(new Event('load'));
+      // The first error retries the tile without CORS; only the second counts as failed.
+      radarImgs[1]?.dispatchEvent(new Event('error'));
+    });
+    expect(onCounts.mock.calls.at(-1)?.[0]).toEqual({ loaded: 1, failed: 0, total });
+    expect(radarImgs[1]?.hasAttribute('crossorigin')).toBe(false);
+    act(() => {
       radarImgs[1]?.dispatchEvent(new Event('error'));
     });
 
