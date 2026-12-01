@@ -75,21 +75,17 @@ export interface Fact {
 
 const deg = (n: number) => `${Math.round(n)}°`;
 
+const hiLoFacts = (today?: { hi: number; lo: number }): Fact[] =>
+  today ? [{ key: 'hi', label: 'H', value: deg(today.hi) }, { key: 'lo', label: 'L', value: deg(today.lo) }] : [];
+
 /** The sub-line under the headline, most important last: condition, feels like, high, low. High and low are left out until the day is known. */
 export function summaryFacts(condition: string, feels: number, today?: { hi: number; lo: number }): Fact[] {
-  const facts: Fact[] = [
-    { key: 'label', label: condition, value: '' },
-    { key: 'feels', label: 'Feels like', value: deg(feels) },
-  ];
-  if (today) {
-    facts.push({ key: 'hi', label: 'H', value: deg(today.hi) }, { key: 'lo', label: 'L', value: deg(today.lo) });
-  }
-  return facts;
+  return [{ key: 'label', label: condition, value: '' }, { key: 'feels', label: 'Feels like', value: deg(feels) }, ...hiLoFacts(today)];
 }
 
-/** The detail line of a city row: condition, high and low. Same items as the Today sub-line, minus "feels like". */
+/** The detail line of a city row: condition, high and low (no "feels like"). */
 export function cityFacts(condition: string, today?: { hi: number; lo: number }): Fact[] {
-  return summaryFacts(condition, 0, today).filter((f) => f.key !== 'feels');
+  return [{ key: 'label', label: condition, value: '' }, ...hiLoFacts(today)];
 }
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

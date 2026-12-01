@@ -37,10 +37,17 @@ describe('cityFacts', () => {
 });
 
 describe('Facts', () => {
-  it('renders one separate item per fact, each tagged with its key so CSS can drop the least important first', () => {
+  it('renders an inline element with one separate item per fact, each tagged with its key so CSS can drop the least important first', () => {
     const v = Facts({ facts: summaryFacts('Clear', 25, { hi: 42, lo: 30 }) }) as Node;
+    expect(v.type).toBe('span');
     expect(v.props.class).toBe('facts');
-    const items = v.props.children as Node[];
+    const items = (v.props.children as Node[]).map((frag) => (frag.props.children as unknown[]).find((c) => c && typeof c === 'object') as Node);
     expect(items.map((i) => i.props.class)).toEqual(['fact fact-label', 'fact fact-feels', 'fact fact-hi', 'fact fact-lo']);
+  });
+
+  it('puts a real space between items so the text reads "Snow showers H 32° L 20°"', () => {
+    const v = Facts({ facts: cityFacts('Snow showers', { hi: 32, lo: 20 }) }) as Node;
+    const text = (n: unknown): string => (typeof n === 'string' ? n : Array.isArray(n) ? n.map(text).join('') : n && typeof n === 'object' ? text((n as Node).props.children) : '');
+    expect(text(v.props.children)).toBe('Snow showers H 32° L 20°');
   });
 });
