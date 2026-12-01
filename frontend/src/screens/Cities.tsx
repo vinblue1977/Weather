@@ -17,7 +17,7 @@ function Row({ city, f, failed, editing, first, last, onRetry }: { city: City; f
     window.location.hash = '#/';
   };
   return (
-    <div class={`row k-${kind}`}>
+    <div class={`row k-${kind}${editing ? ' editing' : ''}`}>
       {editing ? (
         <div class="reorder">
           <button type="button" class="mini" disabled={first} aria-label={`Move ${city.name} up`} onClick={() => cityStore.move(city.id, -1)}>▲</button>

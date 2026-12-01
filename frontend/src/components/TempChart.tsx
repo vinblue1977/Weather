@@ -35,6 +35,27 @@ export function labelUnits(cssPx: number, scale: number, cardPx: number): number
   return Math.min(Math.max(units, 10), 16 * Math.max(scale, 1));
 }
 
+/** Keep a centred label inside the chart: about 1.5 font sizes of margin at each side. */
+export function clampX(x: number, fontUnits: number): number {
+  const m = 1.5 * fontUnits;
+  return Math.min(Math.max(x, m), W - m);
+}
+
+/** Hours between x-axis labels: 6, or 12 when the (large) labels would touch. `stepUnits` is the x distance per hour. */
+export function tickStride(fontUnits: number, stepUnits: number): number {
+  return 4.5 * fontUnits > 6 * stepUnits ? 12 : 6;
+}
+
+/** Baseline of the x-axis labels: below the bars even when the labels are large. */
+export function tickY(fontUnits: number): number {
+  return Math.max(143, BASE + 4 + fontUnits);
+}
+
+/** Baseline for a label above a point: 9 units above it, but never higher than one font size from the top. */
+export function labelY(pointY: number, fontUnits: number): number {
+  return Math.max(pointY - 9, fontUnits);
+}
+
 /** Curve plus precipitation bars for the next 24 hours, drawn as plain SVG. */
 export function TempChart({ hours, metric }: { hours: Hour[]; metric: Metric }) {
   // The SVG scales with its card, so label sizes are set in viewBox units that come out as a fixed number of CSS px
@@ -52,10 +73,15 @@ export function TempChart({ hours, metric }: { hours: Hour[]; metric: Metric }) 
     };
     measure();
     window.addEventListener('resize', measure);
+    // A text-size change while the PWA was in the background shows up when it returns.
+    window.addEventListener('focus', measure);
+    document.addEventListener('visibilitychange', measure);
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     ro?.observe(el);
     return () => {
       window.removeEventListener('resize', measure);
+      window.removeEventListener('focus', measure);
+      document.removeEventListener('visibilitychange', measure);
       ro?.disconnect();
     };
   }, [drawn]);
@@ -86,10 +112,14 @@ export function TempChart({ hours, metric }: { hours: Hour[]; metric: Metric }) 
   const iMax = vals.indexOf(hi);
   const iMin = vals.indexOf(lo);
   const marks = [...new Set([0, iMax, iMin, win.length - 1])];
-  const ticks = win.map((_, i) => i).filter((i) => i % 6 === 0);
+  
 
+  const fTop = labelUnits(14, scale, px);
+  const fTick = labelUnits(13, scale, px);
+  const stride = tickStride(fTick, step);
+  const ticks = win.map((_, i) => i).filter((i) => i % stride === 0);
   return (
-    <svg ref={ref} viewBox={`0 0 ${W} 150`} width="100%" role="img" aria-label="Next 24 hours">
+    <svg ref={ref} overflow="visible" viewBox={`0 0 ${W} ${Math.ceil(tickY(fTick) + 0.3 * fTick)}`} width="100%" role="img" aria-label="Next 24 hours">
       <path d={area} fill="#8ab4f8" opacity=".12" />
       <path d={line} fill="none" stroke="#8ab4f8" stroke-width="3" stroke-linecap="round" />
       {win.map((h, i) => {
@@ -102,14 +132,14 @@ export function TempChart({ hours, metric }: { hours: Hour[]; metric: Metric }) 
           <rect x={x(i) - 2} y={BASE - bar} width={step * GROUP - 10} height={bar} rx="4" fill={wet === 'snow' ? '#8aa0c0' : '#4c8df6'} opacity=".85" />
         ) : null;
       })}
-      <g font-size={labelUnits(14, scale, px)} fill="#e8eaed" text-anchor="middle">
+      <g font-size={fTop} fill="#e8eaed" text-anchor="middle">
         {marks.map((i) => (
-          <text x={Math.min(Math.max(x(i), 16), W - 16)} y={Math.max(top(i) - 9, 12)}>{label(vals[i] ?? 0, metric)}</text>
+          <text x={clampX(x(i), fTop)} y={labelY(top(i), fTop)}>{label(vals[i] ?? 0, metric)}</text>
         ))}
       </g>
-      <g font-size={labelUnits(13, scale, px)} fill="#9aa4b2" text-anchor="middle">
+      <g font-size={fTick} fill="#9aa4b2" text-anchor="middle">
         {ticks.map((i) => (
-          <text x={Math.min(Math.max(x(i), 14), W - 14)} y="143">{i === 0 ? 'Now' : fmtHour(win[i]?.time ?? '')}</text>
+          <text x={clampX(x(i), fTick)} y={tickY(fTick)}>{i === 0 ? 'Now' : fmtHour(win[i]?.time ?? '')}</text>
         ))}
       </g>
     </svg>

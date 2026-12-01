@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { labelUnits, rootScale } from './TempChart';
+import { clampX, labelUnits, tickStride, labelY, rootScale, tickY } from './TempChart';
 
 describe('rootScale', () => {
   it('is relative to 16px and falls back to 1', () => {
@@ -23,5 +23,32 @@ describe('labelUnits', () => {
   });
   it('survives a zero width', () => {
     expect(labelUnits(14, 1, 0)).toBeCloseTo(14);
+  });
+});
+
+describe('label clamps', () => {
+  it('keeps edge labels inside the chart, with more margin for bigger text', () => {
+    expect(clampX(0, 14)).toBe(21);
+    expect(clampX(0, 21)).toBe(31.5);
+    expect(clampX(354, 21)).toBe(354 - 31.5);
+    expect(clampX(100, 21)).toBe(100);
+  });
+  it('keeps top labels below the top edge', () => {
+    expect(labelY(50, 14)).toBe(41);
+    expect(labelY(10, 21)).toBe(21);
+  });
+});
+
+describe('tickStride', () => {
+  it('labels every 6 hours normally and every 12 when large labels would touch', () => {
+    expect(tickStride(13, 14.9)).toBe(6);
+    expect(tickStride(27, 14.9)).toBe(12);
+  });
+});
+
+describe('tickY', () => {
+  it('sits below the bars (y 130) and moves down as labels grow', () => {
+    expect(tickY(13)).toBe(147);
+    expect(tickY(27)).toBe(161);
   });
 });
