@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Hour } from '../weather/types';
 import { fmtHour, hourWet } from '../weather/summary';
 
@@ -22,6 +23,16 @@ function label(v: number, m: Metric): string {
 
 /** Curve plus precipitation bars for the next 24 hours, drawn as plain SVG. */
 export function TempChart({ hours, metric }: { hours: Hour[]; metric: Metric }) {
+  // The SVG scales with its card, so label sizes are set in viewBox units that come out as a fixed number of CSS px.
+  const ref = useRef<SVGSVGElement>(null);
+  const [px, setPx] = useState(W);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => setPx(el.getBoundingClientRect().width || W));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [hours.length]);
   const win = hours.slice(0, HOURS);
   if (win.length < 2) return null;
   const raw = win.map((h) => value(h, metric));
@@ -52,7 +63,7 @@ export function TempChart({ hours, metric }: { hours: Hour[]; metric: Metric }) 
   const ticks = win.map((_, i) => i).filter((i) => i % 6 === 0);
 
   return (
-    <svg viewBox={`0 0 ${W} 150`} width="100%" role="img" aria-label="Next 24 hours">
+    <svg ref={ref} viewBox={`0 0 ${W} 150`} width="100%" role="img" aria-label="Next 24 hours">
       <path d={area} fill="#8ab4f8" opacity=".12" />
       <path d={line} fill="none" stroke="#8ab4f8" stroke-width="3" stroke-linecap="round" />
       {win.map((h, i) => {
@@ -65,12 +76,12 @@ export function TempChart({ hours, metric }: { hours: Hour[]; metric: Metric }) 
           <rect x={x(i) - 2} y={BASE - bar} width={step * GROUP - 10} height={bar} rx="4" fill={wet === 'snow' ? '#8aa0c0' : '#4c8df6'} opacity=".85" />
         ) : null;
       })}
-      <g font-size="12" fill="#e8eaed" text-anchor="middle">
+      <g font-size={(14 * W) / px} fill="#e8eaed" text-anchor="middle">
         {marks.map((i) => (
           <text x={Math.min(Math.max(x(i), 16), W - 16)} y={Math.max(top(i) - 9, 12)}>{label(vals[i] ?? 0, metric)}</text>
         ))}
       </g>
-      <g font-size="11" fill="#9aa4b2" text-anchor="middle">
+      <g font-size={(13 * W) / px} fill="#9aa4b2" text-anchor="middle">
         {ticks.map((i) => (
           <text x={Math.min(Math.max(x(i), 14), W - 14)} y="143">{i === 0 ? 'Now' : fmtHour(win[i]?.time ?? '')}</text>
         ))}
