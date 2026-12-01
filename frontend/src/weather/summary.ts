@@ -54,6 +54,16 @@ export function dayWind(day: Day, hours: Hour[]): { wind: number | null; gust: n
   };
 }
 
+/** The direction (degrees) at the hour with the strongest wind, earliest on a tie; null when no hour has both. */
+export function peakWindDir(hours: Hour[]): number | null {
+  let best: Hour | null = null;
+  for (const h of hours) {
+    if (h.wind === null || h.dir === null) continue;
+    if (best === null || h.wind > (best.wind ?? -1)) best = h;
+  }
+  return best?.dir ?? null;
+}
+
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export function weekday(date: string): string {

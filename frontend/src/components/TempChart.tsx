@@ -48,6 +48,11 @@ export function pickMarks(priority: number[], gap = 3): number[] {
   return kept;
 }
 
+/** Which points get a temperature label. The day panel (`thin`) drops labels that crowd a high or low; the main chart always keeps the first ("Now"). */
+export function chartMarks(iMax: number, iMin: number, last: number, thin: boolean): number[] {
+  return thin ? pickMarks([iMax, iMin, 0, last]) : [...new Set([0, iMax, iMin, last])];
+}
+
 /** Hours between x-axis labels: 6, or 12 when the (large) labels would touch. `stepUnits` is the x distance per hour. */
 export function tickStride(fontUnits: number, stepUnits: number): number {
   return 4.5 * fontUnits > 6 * stepUnits ? 12 : 6;
@@ -119,7 +124,7 @@ export function TempChart({ hours, metric, startLabel = 'Now' }: { hours: Hour[]
 
   const iMax = vals.indexOf(hi);
   const iMin = vals.indexOf(lo);
-  const marks = pickMarks([iMax, iMin, 0, win.length - 1]);
+  const marks = chartMarks(iMax, iMin, win.length - 1, startLabel === null);
   
 
   const fTop = labelUnits(12, scale, px);

@@ -1,5 +1,5 @@
 import { describeCode } from '../weather/codes';
-import { compass, dayHours, dayWind, fmtAmount, fmtClock, weekday } from '../weather/summary';
+import { compass, dayHours, dayWind, fmtAmount, fmtClock, peakWindDir, weekday } from '../weather/summary';
 import type { Day, Hour } from '../weather/types';
 import { TempChart } from './TempChart';
 
@@ -29,15 +29,17 @@ export function ForecastDay({ day, index, allHours, min, span, open, onToggle }:
   const panelId = `day-${day.date}`;
   const hours = open ? dayHours(allHours, day.date) : [];
   const wind = open ? dayWind(day, hours) : { wind: null, gust: null };
-  const dir = hours.find((h) => h.dir !== null)?.dir ?? null;
+  const dir = peakWindDir(hours);
+  const sunrise = fmtClock(day.sunrise);
+  const sunset = fmtClock(day.sunset);
   return (
     <div class="dw">
-      <button type="button" class="d" aria-expanded={open} aria-controls={panelId} onClick={onToggle}>
+      <button type="button" class="d" aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={onToggle}>
         <b>{name}</b>
-        <div aria-hidden="true">{cond.emoji}</div>
-        <div class="p">{day.pop === null ? '–' : day.pop >= 10 ? `${Math.round(day.pop)}%` : ''}</div>
-        <div class="r"><i style={{ left: `${((day.lo - min) / span) * 100}%`, right: `${100 - ((day.hi - min) / span) * 100}%` }} /></div>
-        <div class="tt"><b>{Math.round(day.hi)}°</b> {Math.round(day.lo)}°<span class={open ? 'chev up' : 'chev'} aria-hidden="true">›</span></div>
+        <span aria-hidden="true">{cond.emoji}</span>
+        <span class="p">{day.pop === null ? '–' : day.pop >= 10 ? `${Math.round(day.pop)}%` : ''}</span>
+        <span class="r"><i style={{ left: `${((day.lo - min) / span) * 100}%`, right: `${100 - ((day.hi - min) / span) * 100}%` }} /></span>
+        <span class="tt"><b>{Math.round(day.hi)}°</b> {Math.round(day.lo)}°<span class={open ? 'chev up' : 'chev'} aria-hidden="true">›</span></span>
       </button>
       {open ? (
         <div class="dp" id={panelId} role="region" aria-label={`${name} details`}>
@@ -50,8 +52,8 @@ export function ForecastDay({ day, index, allHours, min, span, open, onToggle }:
             <Stat label="Snow" value={fmtAmount(day.snow)} />
             <Stat label="Wind" value={wind.wind === null ? '–' : `${Math.round(wind.wind)} mph${dir === null ? '' : ` ${compass(dir)}`}`} />
             <Stat label="Gusts" value={wind.gust === null ? '–' : `${Math.round(wind.gust)} mph`} />
-            {day.sunrise ? <Stat label="Sunrise" value={fmtClock(day.sunrise)} /> : null}
-            {day.sunset ? <Stat label="Sunset" value={fmtClock(day.sunset)} /> : null}
+            {sunrise ? <Stat label="Sunrise" value={sunrise} /> : null}
+            {sunset ? <Stat label="Sunset" value={sunset} /> : null}
           </div>
         </div>
       ) : null}

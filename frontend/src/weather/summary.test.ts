@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { chips, compass, dayHours, dayWind, fmtAmount, fmtClock, fmtHour, headline, tiles, tonightTip, weekday } from './summary';
+import { chips, compass, dayHours, dayWind, fmtAmount, fmtClock, fmtHour, headline, peakWindDir, tiles, tonightTip, weekday } from './summary';
 import type { Current, Day, Hour } from './types';
 
 const current: Current = { time: '2026-11-29T16:00', temp: 54, feels: 49, humidity: 88, code: 63, isDay: true, wind: 24, gust: 38, dir: 225 };
@@ -162,5 +162,21 @@ describe('day details', () => {
     expect(dayWind(day, [hr('2026-11-30T01:00', 5, null), hr('2026-11-30T02:00', 12, 22), hr('2026-11-30T03:00', null, 9)])).toEqual({ wind: 12, gust: 22 });
     expect(dayWind(day, [hr('2026-11-30T01:00', null, null)])).toEqual({ wind: null, gust: null });
     expect(dayWind(day, [])).toEqual({ wind: null, gust: null });
+  });
+});
+
+describe('peakWindDir', () => {
+  const h = (wind: number | null, dir: number | null): Hour => ({
+    time: '2026-11-30T01:00', temp: 40, feels: 38, pop: 0, rain: 0, snow: 0, wind, gust: null, dir, code: 0, humidity: 50, dew: 30,
+  });
+  it('takes the direction at the strongest hour, not the first', () => {
+    expect(peakWindDir([h(8, 45), h(30, 225), h(12, 90)])).toBe(225);
+  });
+  it('uses the earliest hour on a tie and skips hours missing wind or direction', () => {
+    expect(peakWindDir([h(null, 10), h(20, null), h(15, 180), h(15, 270)])).toBe(180);
+  });
+  it('is null when nothing is known', () => {
+    expect(peakWindDir([])).toBeNull();
+    expect(peakWindDir([h(null, 90), h(10, null)])).toBeNull();
   });
 });

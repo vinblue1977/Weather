@@ -55,7 +55,7 @@ function CityToday({ city }: { city: City }) {
     <>
       <Header left={<Menu />} title={city.name} sub={f ? `Updated ${updated(f.fetchedAt)}${stale[city.id] ? " · Couldn't refresh" : ''}` : undefined} right={<Plus />} />
       <AlertBanner alerts={alerts.byCity[city.id]} />
-      {f ? <Body f={f} metric={metric} setMetric={setMetric} /> : failed[city.id] ? <RetryCard onRetry={retry} /> : <Loading what="forecast" />}
+      {f ? <Body key={city.id} f={f} metric={metric} setMetric={setMetric} /> : failed[city.id] ? <RetryCard onRetry={retry} /> : <Loading what="forecast" />}
     </>
   );
 }

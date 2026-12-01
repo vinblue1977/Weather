@@ -25,12 +25,29 @@ describe('ForecastDay', () => {
     const closed = kids(render(false));
     expect(closed).toHaveLength(1);
     expect(closed[0]?.type).toBe('button');
-    expect(closed[0]?.props).toMatchObject({ type: 'button', 'aria-expanded': false, 'aria-controls': 'day-2026-11-30' });
+    expect(closed[0]?.props).toMatchObject({ type: 'button', 'aria-expanded': false });
+    expect(closed[0]?.props['aria-controls']).toBeUndefined();
   });
 
   it('shows the panel the button controls when open', () => {
     const open = kids(render(true));
-    expect(open[0]?.props['aria-expanded']).toBe(true);
+    expect(open[0]?.props).toMatchObject({ 'aria-expanded': true, 'aria-controls': 'day-2026-11-30' });
     expect(open[1]?.props).toMatchObject({ id: 'day-2026-11-30', role: 'region', 'aria-label': 'Mon details' });
+  });
+
+  it('has no block elements inside the button', () => {
+    const btn = kids(render(false))[0] as Node;
+    expect(kids(btn).map((c) => c.type)).not.toContain('div');
+  });
+
+  it('omits sunrise and sunset when the time is missing or malformed, and shows valid ones', () => {
+    const labels = (d: Day) => {
+      const panel = kids(ForecastDay({ day: d, index: 1, allHours: hours, min: 20, span: 40, open: true, onToggle: () => {} }) as Node)[1] as Node;
+      const sts = kids(panel).find((c) => c.props.class === 'sts') as Node;
+      return kids(sts).map((s) => s.props.label as string);
+    };
+    expect(labels({ ...day, sunrise: 'garbage', sunset: null })).not.toContain('Sunrise');
+    expect(labels({ ...day, sunrise: 'garbage', sunset: null })).not.toContain('Sunset');
+    expect(labels({ ...day, sunrise: '2026-11-30T06:52', sunset: '2026-11-30T17:11' })).toEqual(expect.arrayContaining(['Sunrise', 'Sunset']));
   });
 });

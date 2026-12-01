@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampX, labelUnits, pickMarks, tickStride, labelY, rootScale, tickY } from './TempChart';
+import { chartMarks, clampX, labelUnits, pickMarks, tickStride, labelY, rootScale, tickY } from './TempChart';
 
 describe('rootScale', () => {
   it('is relative to 16px and falls back to 1', () => {
@@ -62,5 +62,12 @@ describe('pickMarks', () => {
     expect(pickMarks([12, 2, 0, 23])).toEqual([12, 2, 23]);
     expect(pickMarks([5, 5, 20])).toEqual([5, 20]);
     expect(pickMarks([])).toEqual([]);
+  });
+});
+
+describe('chartMarks', () => {
+  it('keeps the first (Now) label on the main chart even next to a low, and thins the day panel', () => {
+    expect(chartMarks(12, 2, 23, false)).toEqual([0, 12, 2, 23]);
+    expect(chartMarks(12, 2, 23, true)).toEqual([12, 2, 23]);
   });
 });
