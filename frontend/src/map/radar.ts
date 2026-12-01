@@ -3,7 +3,7 @@
  * - Radar: NOAA/NWS MRMS base reflectivity from the time-enabled WMS at mapservices.weather.noaa.gov (US government
  *   data, public domain, covers the US and keeps about two hours of history).
  * - Base map: CARTO "Dark Matter" raster tiles (OpenStreetMap data), which suit the dark theme.
- * Their hosts are the only ones the CSP img-src allows (infra/web.py IMG_HOSTS); change them together.
+ * Their hosts, plus the `blob:` scheme for recoloured radar tiles, are all the CSP img-src allows (infra/web.py IMG_HOSTS); change them together.
  * The attribution credits the sources without implying that NOAA endorses this app.
  */
 
