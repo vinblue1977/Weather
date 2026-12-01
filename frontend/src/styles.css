@@ -129,8 +129,8 @@ svg text { font-family: inherit; }
 .d { display: grid; grid-template-columns: 3.4rem 1.75rem 3rem minmax(2rem, 1fr) 6.25rem; align-items: center; gap: 8px; padding: 11px 0; font-size: var(--fs-fc-row); }
 /* The forecast card's width in rem shrinks with narrow screens and with large text; degrade in steps. */
 @container (max-width: 18.5rem) {
-  .d { grid-template-columns: 3.1rem 1.5rem 2.8rem minmax(0, 1fr) 5.4rem; gap: 4px; font-size: 1rem; }
-  .d .tt { font-size: 1rem; }
+  .d { grid-template-columns: 3.1rem 1.5rem 2.8rem minmax(0, 1fr) 5.4rem; gap: 4px; font-size: var(--fs-fc-row); }
+  .d .tt { font-size: var(--fs-fc-row); }
 }
 @container (max-width: 15rem) {
   .d { grid-template-columns: 3.1rem 1.5rem minmax(0, 1fr); }

@@ -21,6 +21,10 @@ describe('labelUnits', () => {
     expect(labelUnits(14, 1, 200)).toBe(16);
     expect(labelUnits(13, 1, 1000)).toBe(10);
   });
+  it('keeps the 12px and 11px label sizes at normal width', () => {
+    expect(labelUnits(12, 1, 354)).toBeCloseTo(12);
+    expect(labelUnits(11, 1, 354)).toBeCloseTo(11);
+  });
   it('survives a zero width', () => {
     expect(labelUnits(14, 1, 0)).toBeCloseTo(14);
   });
