@@ -1,7 +1,7 @@
 import type { VNode } from 'preact';
 import { describe, expect, it } from 'vitest';
 
-import { summaryFacts } from '../weather/summary';
+import { cityFacts, summaryFacts } from '../weather/summary';
 import { Facts } from './Facts';
 
 type Node = VNode<{ children?: unknown; class?: string }>;
@@ -19,6 +19,20 @@ describe('summaryFacts', () => {
   it('leaves out high and low until the day is known, and keeps negatives', () => {
     expect(summaryFacts('Snow', -4.2).map((f) => f.key)).toEqual(['label', 'feels']);
     expect(summaryFacts('Snow', -4.2)[1]?.value).toBe('-4°');
+  });
+});
+
+describe('cityFacts', () => {
+  it('lists condition, high and low without feels like, rounded', () => {
+    expect(cityFacts('Snow showers', { hi: 31.6, lo: 20.2 })).toEqual([
+      { key: 'label', label: 'Snow showers', value: '' },
+      { key: 'hi', label: 'H', value: '32°' },
+      { key: 'lo', label: 'L', value: '20°' },
+    ]);
+  });
+
+  it('is just the condition until the day is known', () => {
+    expect(cityFacts('Rain').map((f) => f.key)).toEqual(['label']);
   });
 });
 

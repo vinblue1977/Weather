@@ -2,11 +2,13 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { cityLabel, MAX_CITIES, type City } from '../cities';
 import { cityStore } from '../data';
+import { Facts } from '../components/Facts';
 import { Header } from '../components/Header';
 import { OfflineNotice } from '../components/OfflineNotice';
 import { useCities, useForecasts, useOnline } from '../hooks';
 import { offlineText } from '../offlineCache';
 import { describeCode } from '../weather/codes';
+import { cityFacts } from '../weather/summary';
 import { isUsLatLon } from '../weather/validate';
 import type { Forecast } from '../weather/types';
 
@@ -30,9 +32,7 @@ function Row({ city, f, failed, online, editing, first, last, onRetry }: { city:
         <span class="ic" aria-hidden="true">{cond?.emoji ?? '⏳'}</span>
         <span class="who">
           <span class="nm">{cityLabel(city)}</span>
-          <span class="ds">
-            {cond ? `${cond.label}${today ? ` · H ${Math.round(today.hi)}° L ${Math.round(today.lo)}°` : ''}` : failed ? (online ? 'Could not load' : 'Offline') : 'Loading…'}
-          </span>
+          <span class="ds">{cond ? <Facts facts={cityFacts(cond.label, today)} /> : failed ? (online ? 'Could not load' : 'Offline') : 'Loading…'}</span>
         </span>
         <span class="big">{f ? `${Math.round(f.current.temp)}°` : '–'}</span>
       </button>

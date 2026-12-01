@@ -87,6 +87,11 @@ export function summaryFacts(condition: string, feels: number, today?: { hi: num
   return facts;
 }
 
+/** The detail line of a city row: condition, high and low. Same items as the Today sub-line, minus "feels like". */
+export function cityFacts(condition: string, today?: { hi: number; lo: number }): Fact[] {
+  return summaryFacts(condition, 0, today).filter((f) => f.key !== 'feels');
+}
+
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export function weekday(date: string): string {
