@@ -1,0 +1,120 @@
+// @vitest-environment jsdom
+import { render, type ComponentChildren } from 'preact';
+import { act } from 'preact/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { pan, zoomBy, type View } from './geo';
+import { TileMap, type TileCounts } from './TileMap';
+
+const raleigh: View = { lat: 35.7721, lon: -78.6386, zoom: 7 };
+const frames = ['2026-11-30T21:15:00Z', '2026-11-30T21:30:00Z', '2026-11-30T21:45:00Z', null];
+
+let box: HTMLDivElement;
+
+function mount(node: ComponentChildren) {
+  act(() => {
+    render(node, box);
+  });
+}
+
+beforeEach(() => {
+  box = document.createElement('div');
+  document.body.appendChild(box);
+});
+
+afterEach(() => {
+  act(() => {
+    render(null, box);
+  });
+  box.remove();
+});
+
+describe('TileMap', () => {
+  it('mounts only the active radar frame and its two neighbours, and places the marker pin', () => {
+    const onCounts = vi.fn();
+    mount(
+      <TileMap
+        view={raleigh}
+        onView={vi.fn()}
+        frames={frames}
+        current={1}
+        marker={{ lat: raleigh.lat, lon: raleigh.lon, label: 'Raleigh' }}
+        nonce={0}
+        onCounts={onCounts}
+      />,
+    );
+
+    const frameEls = [...box.querySelectorAll('.frame')];
+    expect(frameEls).toHaveLength(3);
+    expect(frameEls.filter((el) => el.getAttribute('aria-hidden') !== 'true')).toHaveLength(1);
+    expect(frameEls[1]?.className).toBe('frame');
+    expect(frameEls[0]?.className).toBe('frame hide');
+    expect(frameEls[2]?.className).toBe('frame hide');
+
+    const baseTiles = box.querySelectorAll('img.tile:not(.radar)');
+    expect(baseTiles.length).toBeGreaterThan(0);
+
+    const pin = box.querySelector('.pin');
+    expect(pin?.textContent).toBe('Raleigh');
+  });
+
+  it('omits the pin when marker is absent and tracks radar tile load/error counts across retries', () => {
+    const onCounts = vi.fn<(c: TileCounts) => void>();
+    mount(<TileMap view={raleigh} onView={vi.fn()} frames={frames} current={3} nonce={0} onCounts={onCounts} />);
+
+    expect(box.querySelector('.pin')).toBeNull();
+    const lastBefore = onCounts.mock.calls.at(-1)?.[0];
+    expect(lastBefore).toBeDefined();
+    const total = lastBefore?.total ?? 0;
+    expect(total).toBeGreaterThan(0);
+
+    const activeFrame = box.querySelector('.frame:not(.hide)');
+    const radarImgs = [...(activeFrame?.querySelectorAll('img.radar') ?? [])];
+    expect(radarImgs).toHaveLength(total);
+
+    act(() => {
+      radarImgs[0]?.dispatchEvent(new Event('load'));
+      radarImgs[1]?.dispatchEvent(new Event('error'));
+    });
+
+    expect(onCounts.mock.calls.at(-1)?.[0]).toEqual({ loaded: 1, failed: 1, total });
+
+    // Bumping nonce starts a fresh count for the retry.
+    mount(<TileMap view={raleigh} onView={vi.fn()} frames={frames} current={3} nonce={1} onCounts={onCounts} />);
+    expect(onCounts.mock.calls.at(-1)?.[0]).toEqual({ loaded: 0, failed: 0, total });
+  });
+
+  it('pans and zooms from keyboard and pointer drag', () => {
+    const onView = vi.fn<(v: View) => void>();
+    mount(<TileMap view={raleigh} onView={onView} frames={frames} current={3} nonce={0} onCounts={vi.fn()} />);
+
+    const map = box.querySelector('[role="application"]') as HTMLElement | null;
+    expect(map).not.toBeNull();
+    if (!map) return;
+
+    act(() => {
+      map.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+      map.dispatchEvent(new KeyboardEvent('keydown', { key: '+', bubbles: true }));
+      map.dispatchEvent(new KeyboardEvent('keydown', { key: '-', bubbles: true }));
+    });
+
+    expect(onView).toHaveBeenNthCalledWith(1, pan(raleigh, 80, 0));
+    expect(onView).toHaveBeenNthCalledWith(2, zoomBy(raleigh, 1));
+    expect(onView).toHaveBeenNthCalledWith(3, zoomBy(raleigh, -1));
+
+    map.setPointerCapture = vi.fn();
+    act(() => {
+      const down = new MouseEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 120 });
+      Object.assign(down, { pointerId: 1 });
+      map.dispatchEvent(down);
+
+      const move = new MouseEvent('pointermove', { bubbles: true, clientX: 140, clientY: 90 });
+      Object.assign(move, { pointerId: 1 });
+      map.dispatchEvent(move);
+
+      map.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+    });
+
+    expect(onView).toHaveBeenNthCalledWith(4, pan(raleigh, 40, -30));
+  });
+});
