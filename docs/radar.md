@@ -8,7 +8,7 @@ The app is US-only. The Map tab shows radar over a dark basemap, both from free 
 - Coverage: the contiguous US, Alaska, Hawaii, the Caribbean and Guam.
 - Cost: free, no key.
 - Attribution: credit NOAA/NWS in the map. Never imply NOAA endorses the app, and never present modified data as unaltered NOAA data.
-- Not confirmed: NOAA states its open data may be used as desired, but no written terms were found for these WMS endpoints specifically. For questions or outages: `nws.mapservices@noaa.gov`.
+- Not confirmed: NOAA states its open data may be used as desired, but no written terms were found for these WMS endpoints specifically. For questions or outages, use the contact on the NWS GIS web services page.
 
 ## Basemap: CARTO Dark Matter
 
