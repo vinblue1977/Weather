@@ -194,7 +194,12 @@ def test_content_security_policy_and_security_headers() -> None:
         assert csp["script-src"] == ["'self'"]
         assert csp["style-src"] == ["'self'"]
         assert csp["font-src"] == ["'self'"]
-        assert csp["img-src"] == ["'self'", "data:"]
+        assert csp["img-src"] == [
+            "'self'",
+            "data:",
+            "https://mapservices.weather.noaa.gov",
+            "https://basemaps.cartocdn.com",
+        ]
         assert csp["connect-src"][0] == "'self'"
         assert sorted(csp["connect-src"][1:]) == [
             "https://api.open-meteo.com",

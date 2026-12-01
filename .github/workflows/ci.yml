@@ -291,6 +291,7 @@ jobs:
           # push switched off.
           VITE_API_ORIGIN: ${{ vars.API_ORIGIN }}
           VITE_VAPID_PUBLIC_KEY: ${{ vars.VAPID_PUBLIC_KEY }}
+          VITE_CARTO_KEY: ${{ vars.CARTO_KEY }}  # optional CARTO basemap key; it ends up in the public bundle, so restrict it by domain
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd  # v6.3.0
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
