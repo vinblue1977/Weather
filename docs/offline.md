@@ -4,7 +4,7 @@ The app opens with no network once it has been opened online before, and shows t
 
 ## 1. The app shell (service worker)
 
-`frontend/public/sw.js` keeps the files the app is made of: `index.html`, the hashed JS and CSS, the bundled Outfit `.woff2` files, icons and the manifest.
+`frontend/public/sw.js` keeps the files the app is made of: `index.html`, the hashed JS and CSS, the bundled Inter `.woff2` files, icons and the manifest.
 
 - **Versioned per build.** `frontend/stamp-sw.mjs` (a Vite plugin, helpers in `src/swManifest.ts`) writes a build ID (a hash of every shell file's path and content) and the file list into `dist/sw.js`. The cache is named `shell-<build id>`. A deploy changes `sw.js`, the browser installs the new worker, which fills its own cache; on activate it deletes every other `shell-*` cache.
 - **Updates.** (The production build is a single script with no lazy chunks, so an open old page needs no further files from the deleted cache.) The new worker takes over at once (`skipWaiting` and `clients.claim`). The page already open keeps its old script until the next launch; there is no "update available" prompt. The previous build's `/assets/*` files stay on the CDN until the following deploy (see `docs/hosting.md`), so the open page keeps working.

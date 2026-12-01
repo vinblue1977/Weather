@@ -144,7 +144,7 @@ describe('service worker', () => {
 });
 
 describe('service worker shell cache', () => {
-  const paths = ['/assets/app-1.js', '/assets/outfit-latin-400.woff2', '/index.html', '/manifest.webmanifest'];
+  const paths = ['/assets/app-1.js', '/assets/inter-latin-400.woff2', '/index.html', '/manifest.webmanifest'];
 
   // In a worker, `new Request('/x')` resolves against the worker's own address; Node needs it spelled out.
   beforeEach(() => {

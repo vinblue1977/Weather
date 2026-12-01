@@ -27,4 +27,4 @@
 
 ## Design
 
-- The approved mock is `docs/design/mock/`: dark mode, Outfit as the only font, text-only tab bar (Today, Map, Cities, Alerts). Keep severe-weather alert wording serious. Bundle the font with the app; never load it from a CDN.
+- The approved mock is `docs/design/mock/`: dark mode, Inter as the only font, text-only tab bar (Today, Map, Cities, Alerts). Keep severe-weather alert wording serious. Bundle the font with the app; never load it from a CDN.
