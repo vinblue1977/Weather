@@ -1,0 +1,292 @@
+import { fetchForecast } from './forecast';
+import { getJson, isRecord } from './http';
+import { WeatherError, type Current, type Day, type Fetcher, type Forecast, type Hour } from './types';
+import { isUsLatLon } from './validate';
+
+/**
+ * Backup forecast from the National Weather Service, used when Open-Meteo is down. NWS gives hourly periods
+ * for about 6 days and no rain/snow amounts, gusts or sun times, so those fields stay null.
+ */
+const POINTS = 'https://api.weather.gov/points';
+const GEO = 'application/geo+json';
+const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+
+export function buildPointsUrl(lat: number, lon: number): string {
+  if (!isUsLatLon(lat, lon)) throw new WeatherError('invalid-input');
+  return `${POINTS}/${lat.toFixed(4)},${lon.toFixed(4)}`;
+}
+
+/** A forecast link from a points response; it must stay on api.weather.gov over https. */
+export function linkFromPoints(json: unknown, key: 'forecastHourly' | 'forecast'): string {
+  const p = isRecord(json) && isRecord(json.properties) ? json.properties[key] : undefined;
+  if (typeof p !== 'string') throw new WeatherError('bad-response');
+  let url: URL;
+  try {
+    url = new URL(p);
+  } catch {
+    throw new WeatherError('bad-response');
+  }
+  if (url.protocol !== 'https:' || url.hostname !== 'api.weather.gov') throw new WeatherError('bad-response');
+  return url.toString();
+}
+
+function num(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+/** NWS wraps most numbers as `{ unitCode, value }`. */
+function qv(v: unknown): { value: number; unit: string } | null {
+  if (!isRecord(v)) return null;
+  const value = num(v.value);
+  return value === null ? null : { value, unit: typeof v.unitCode === 'string' ? v.unitCode : '' };
+}
+
+function toF(v: number, unit: string): number {
+  return unit.endsWith('degC') || unit === 'C' ? (v * 9) / 5 + 32 : v;
+}
+
+/** "5 mph" or "5 to 10 mph" -> the higher figure, in mph. */
+function windMph(v: unknown): number | null {
+  if (typeof v !== 'string') return null;
+  const nums = [...v.matchAll(/\d+(?:\.\d+)?/g)].map((m) => Number(m[0]));
+  if (nums.length === 0) return null;
+  const top = Math.max(...nums);
+  return /km\/h/i.test(v) ? top * 0.621371 : top;
+}
+
+function gustMph(v: unknown): number | null {
+  const q = qv(v);
+  if (q) return /km_h|km\/h/i.test(q.unit) ? q.value * 0.621371 : q.value;
+  return windMph(v);
+}
+
+function dirDeg(v: unknown): number | null {
+  if (typeof v !== 'string') return null;
+  const i = COMPASS.indexOf(v.trim().toUpperCase());
+  return i < 0 ? null : i * 22.5;
+}
+
+function skyCode(t: string): number {
+  if (/mostly sunny|mostly clear/.test(t)) return 1;
+  if (/partly (sunny|cloudy)/.test(t)) return 2;
+  if (/sunny|clear/.test(t)) return 0;
+  if (/cloudy|overcast/.test(t)) return 3;
+  return -1;
+}
+
+/** Maps NWS's `shortForecast` text to the WMO codes the app already knows. -1 when it does not recognise the text. */
+export function codeFromText(text: string, pop: number | null): number {
+  const t = text.toLowerCase();
+  // A "slight chance" of rain in the words should not label the hour as rainy: use the sky it mentions instead.
+  const wet = pop === null || pop >= 30;
+  const precipWords = /thunder|rain|shower|drizzle|snow|flurr|sleet|ice pellets|blizzard/.test(t);
+  if (wet) {
+    if (t.includes('thunder')) return 95;
+    if (/freezing (rain|drizzle)|sleet|ice pellets/.test(t)) return 66;
+    if (/snow|flurr|blizzard/.test(t)) return /heavy|blizzard/.test(t) ? 75 : /light|flurr/.test(t) ? 71 : 73;
+    if (t.includes('drizzle')) return 53;
+    if (/rain|showers/.test(t)) {
+      const shower = t.includes('showers');
+      if (/heavy/.test(t)) return shower ? 82 : 65;
+      if (/light/.test(t)) return shower ? 80 : 61;
+      return shower ? 81 : 63;
+    }
+  }
+  if (/fog|mist|haze|smoke/.test(t)) return 45;
+  const sky = skyCode(t);
+  if (sky >= 0) return sky;
+  return precipWords ? 3 : -1;
+}
+
+interface Period {
+  time: string;
+  /** ms since epoch when this period ends. */
+  endMs: number;
+  temp: number;
+  pop: number | null;
+  humidity: number | null;
+  dew: number | null;
+  wind: number | null;
+  gust: number | null;
+  dir: number | null;
+  code: number;
+  isDay: boolean;
+}
+
+function parsePeriod(raw: unknown): Period | null {
+  if (!isRecord(raw) || typeof raw.startTime !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:/.test(raw.startTime)) return null;
+  const t = num(raw.temperature);
+  if (t === null) return null;
+  const pop = qv(raw.probabilityOfPrecipitation)?.value ?? null;
+  const dew = qv(raw.dewpoint);
+  const startMs = Date.parse(raw.startTime);
+  const endMs = typeof raw.endTime === 'string' ? Date.parse(raw.endTime) : startMs + 3_600_000;
+  return {
+    endMs: Number.isNaN(endMs) ? startMs + 3_600_000 : endMs,
+    // The offset is the place's own, so the first 13 characters are already local time.
+    time: `${raw.startTime.slice(0, 13)}:00`,
+    temp: raw.temperatureUnit === 'C' ? toF(t, 'C') : t,
+    pop,
+    humidity: qv(raw.relativeHumidity)?.value ?? null,
+    dew: dew ? toF(dew.value, dew.unit) : null,
+    wind: windMph(raw.windSpeed),
+    gust: gustMph(raw.windGust),
+    dir: dirDeg(raw.windDirection),
+    code: codeFromText(typeof raw.shortForecast === 'string' ? raw.shortForecast : '', pop),
+    isDay: raw.isDaytime !== false,
+  };
+}
+
+function max(xs: (number | null)[]): number | null {
+  const v = xs.filter((x): x is number => x !== null);
+  return v.length ? Math.max(...v) : null;
+}
+
+/**
+ * Wet or stormy weather decides the day's icon when it shows up in at least two hours or the chance reaches 50%,
+ * so one marginal hour does not turn a sunny day rainy. Otherwise the most common daytime sky.
+ */
+function dayCode(hours: Hour[], pop: number | null): number {
+  const known = hours.filter((h) => h.code >= 0);
+  const stormy = known.filter((h) => h.code >= 95);
+  const wet = known.filter((h) => h.code >= 51);
+  const firm = (xs: Hour[]) => xs.length >= 2 || (xs.length === 1 && (pop ?? 0) >= 50);
+  if (firm(stormy)) return (stormy[0] as Hour).code;
+  if (firm(wet)) return (wet[0] as Hour).code;
+  const dry = known.filter((h) => h.code < 51);
+  const day = dry.filter((h) => h.time.slice(11, 13) >= '08' && h.time.slice(11, 13) <= '19');
+  const pool = day.length ? day : dry.length ? dry : known;
+  const counts = new Map<number, number>();
+  pool.forEach((h) => counts.set(h.code, (counts.get(h.code) ?? 0) + 1));
+  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? -1;
+}
+
+/** The temperature of the daytime period that starts on `date`, in °F; null when the daily forecast is missing or has none. */
+function dailyHigh(daily: unknown, date: string | undefined): number | null {
+  const periods = isRecord(daily) && isRecord(daily.properties) ? daily.properties.periods : undefined;
+  if (!Array.isArray(periods) || !date) return null;
+  for (const r of periods) {
+    if (!isRecord(r) || r.isDaytime !== true || typeof r.startTime !== 'string' || r.startTime.slice(0, 10) !== date) continue;
+    const t = num(r.temperature);
+    if (t !== null) return r.temperatureUnit === 'C' ? toF(t, 'C') : t;
+  }
+  return null;
+}
+
+/** Turns an NWS hourly response into our shape; throws WeatherError('bad-response') when it does not fit. */
+export function parseNwsForecast(json: unknown, now: number, daily?: unknown): Forecast {
+  const periods = isRecord(json) && isRecord(json.properties) ? json.properties.periods : undefined;
+  if (!Array.isArray(periods)) throw new WeatherError('bad-response');
+  // A cached response can start in the past: drop hours that have ended. A repeated local hour (the autumn clock change) keeps the first.
+  const seen = new Set<string>();
+  const parsed = periods
+    .map(parsePeriod)
+    .filter((p): p is Period => p !== null && p.endMs > now)
+    .filter((p) => (seen.has(p.time) ? false : (seen.add(p.time), true)));
+  if (parsed.length < 6) throw new WeatherError('bad-response');
+
+  const all: Hour[] = parsed.map((p) => ({
+    time: p.time,
+    temp: p.temp,
+    feels: p.temp, // NWS hourly has no feels-like
+    pop: p.pop,
+    rain: null,
+    snow: null,
+    wind: p.wind,
+    gust: p.gust,
+    dir: p.dir,
+    code: p.code,
+    humidity: p.humidity,
+    dew: p.dew,
+  }));
+  const first = parsed[0] as Period;
+  const current: Current = {
+    time: first.time,
+    temp: first.temp,
+    feels: first.temp,
+    humidity: first.humidity,
+    code: first.code,
+    isDay: first.isDay,
+    wind: first.wind,
+    gust: first.gust,
+    dir: first.dir,
+  };
+
+  // Group hours by local date. Drop a last day that is mostly missing, since its high and low would be wrong.
+  const byDate = new Map<string, Hour[]>();
+  all.forEach((h) => {
+    const d = h.time.slice(0, 10);
+    byDate.set(d, [...(byDate.get(d) ?? []), h]);
+  });
+  const dates = [...byDate.keys()];
+  const last = dates[dates.length - 1];
+  if (dates.length > 1 && last && (byDate.get(last)?.length ?? 0) < 12) dates.pop();
+  const days: Day[] = dates.map((date) => {
+    const hs = byDate.get(date) as Hour[];
+    return {
+      date,
+      code: dayCode(hs, max(hs.map((h) => h.pop))),
+      hi: Math.max(...hs.map((h) => h.temp)),
+      lo: Math.min(...hs.map((h) => h.temp)),
+      pop: max(hs.map((h) => h.pop)),
+      rain: null,
+      snow: null,
+      sunrise: null,
+      sunset: null,
+      windMax: max(hs.map((h) => h.wind)),
+      gustMax: max(hs.map((h) => h.gust)),
+    };
+  });
+
+  // Day one only holds the hours still to come, so its high and low would miss the morning. NWS's own
+  // daytime period for today carries the day's high; use it when it is still listed.
+  const todays = dailyHigh(daily, dates[0]);
+  const d0 = days[0];
+  if (d0 && todays !== null) d0.hi = Math.max(d0.hi, todays);
+
+  return { fetchedAt: now, current, hours: all.slice(0, 48), allHours: all.filter((h) => dates.includes(h.time.slice(0, 10))), days, source: 'nws' };
+}
+
+export async function fetchNwsForecast(
+  fetcher: Fetcher,
+  lat: number,
+  lon: number,
+  signal?: AbortSignal,
+  now: () => number = Date.now,
+): Promise<Forecast> {
+  const points = await getJson(fetcher, buildPointsUrl(lat, lon), signal, GEO);
+  const hourlyUrl = linkFromPoints(points, 'forecastHourly');
+  // The 12-hour forecast only refines today's high; the forecast still works without it.
+  const dailyUrl = (() => {
+    try {
+      return linkFromPoints(points, 'forecast');
+    } catch {
+      return null;
+    }
+  })();
+  const [hourly, daily] = await Promise.all([
+    getJson(fetcher, hourlyUrl, signal, GEO),
+    dailyUrl ? getJson(fetcher, dailyUrl, signal, GEO).catch(() => undefined) : Promise.resolve(undefined),
+  ]);
+  return parseNwsForecast(hourly, now(), daily);
+}
+
+/** Open-Meteo first; if it fails for any reason except a cancel or bad input, NWS. Throws Open-Meteo's error when both fail. */
+export async function fetchForecastWithBackup(
+  fetcher: Fetcher,
+  lat: number,
+  lon: number,
+  signal?: AbortSignal,
+  now: () => number = Date.now,
+): Promise<Forecast> {
+  try {
+    return await fetchForecast(fetcher, lat, lon, signal, now);
+  } catch (e) {
+    if (!(e instanceof WeatherError) || e.code === 'aborted' || e.code === 'invalid-input') throw e;
+    try {
+      return await fetchNwsForecast(fetcher, lat, lon, signal, now);
+    } catch {
+      throw e;
+    }
+  }
+}

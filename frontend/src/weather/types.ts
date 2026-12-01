@@ -54,9 +54,11 @@ export interface Forecast {
   current: Current;
   /** Starts at the current hour. */
   hours: Hour[];
-  /** Every hour of every forecast day, from midnight of day one; day details are cut from this. */
+  /** Every hour of every forecast day, from midnight of day one (Open-Meteo) or from the current hour (NWS backup); day details are cut from this. */
   allHours: Hour[];
   days: Day[];
+  /** Set when the backup source (NWS) supplied this forecast; absent for Open-Meteo. */
+  source?: 'nws';
 }
 
 export type ErrorCode = 'network' | 'bad-response' | 'not-found' | 'invalid-input' | 'aborted';

@@ -148,7 +148,7 @@ export function Settings() {
 
       <div class="sh">About</div>
       <section class="card flush">
-        <div class="set">Weather data<span class="v">Open-Meteo</span></div>
+        <div class="set">Weather data<span class="v">Open-Meteo, NWS backup</span></div>
         <div class="set">Alerts<span class="v">National Weather Service</span></div>
       </section>
     </>

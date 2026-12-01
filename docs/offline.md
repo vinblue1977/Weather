@@ -10,7 +10,7 @@ The app opens with no network once it has been opened online before, and shows t
 - **Updates.** (The production build is a single script with no lazy chunks, so an open old page needs no further files from the deleted cache.) The new worker takes over at once (`skipWaiting` and `clients.claim`). The page already open keeps its old script until the next launch; there is no "update available" prompt. The previous build's `/assets/*` files stay on the CDN until the following deploy (see `docs/hosting.md`), so the open page keeps working.
 - **`sw.js` stays `no-cache`** at the CDN (default behaviour in `infra/web.py`, asserted in `tests/test_infra.py`), so updates are found.
 - **Requests handled:** same-origin GETs for files in the list (cache first), and navigations (network first, then the cached `index.html` when offline). Everything else is left alone.
-- **The worker never caches data.** Weather (Open-Meteo), alerts (api.weather.gov), the device API and radar tiles are cross-origin and are never touched; `src/sw.test.ts` checks this and that the worker has no runtime `put`/`add`.
+- **The worker never caches data.** Weather (Open-Meteo, backup NWS), alerts (api.weather.gov), the device API and radar tiles are cross-origin and are never touched; `src/sw.test.ts` checks this and that the worker has no runtime `put`/`add`.
 - `npm run dev` leaves the build ID as `dev` and the list empty, so the worker does only push there.
 
 ## 2. The last good data (app code, localStorage)

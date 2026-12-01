@@ -57,7 +57,7 @@ function CityToday({ city }: { city: City }) {
   const [metric, setMetric] = useState<Metric>('temp');
   return (
     <>
-      <Header left={<Menu />} title={city.name} sub={f ? `Updated ${updated(f.fetchedAt)}${stale[city.id] ? " · Couldn't refresh" : ''}` : undefined} right={<Plus />} />
+      <Header left={<Menu />} title={city.name} sub={f ? `Updated ${updated(f.fetchedAt)}${f.source === 'nws' ? ' · From NWS' : ''}${stale[city.id] ? " · Couldn't refresh" : ''}` : undefined} right={<Plus />} />
       {f && stale[city.id] ? (
         <OfflineNotice text={offlineText(online, f.fetchedAt, Date.now())} />
       ) : alerts.failed ? (
