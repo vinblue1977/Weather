@@ -4,20 +4,20 @@
 .tile { position: absolute; width: 256px; height: 256px; max-width: none; pointer-events: none; }
 .tile.radar { opacity: .85; }
 .tile.radar.wait { visibility: hidden; }
-.pin { position: absolute; transform: translate(-6px, -6px); pointer-events: none; display: flex; align-items: center; gap: 6px; font-size: 0.75rem; font-weight: 600; white-space: nowrap; text-shadow: 0 0 4px #000, 0 0 2px #000; }
+.pin { position: absolute; transform: translate(-6px, -6px); pointer-events: none; display: flex; align-items: center; gap: 6px; font-size: 0.875rem; font-weight: 600; white-space: nowrap; text-shadow: 0 0 4px #000, 0 0 2px #000; }
 .pin i { width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 3px solid var(--bg); box-sizing: content-box; margin: -3px; flex: none; }
 .zoom { position: absolute; right: 12px; top: 12px; display: flex; flex-direction: column; gap: 6px; }
 .zoom button { width: 44px; height: 44px; border-radius: 50%; background: var(--scrim); font-size: 1.25rem; }
-.mapstatus { position: absolute; left: 12px; right: 68px; bottom: 12px; background: var(--scrim); border-radius: 16px; padding: 10px 14px; font-size: 0.8438rem; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mapstatus { position: absolute; left: 12px; right: 68px; bottom: 12px; background: var(--scrim); border-radius: 16px; padding: 10px 14px; font-size: 0.9688rem; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .mapstatus.bad { background: #3a1f1f; color: #ffb4ab; }
 .seg-tabs.scroll { margin-top: 12px; overflow-x: auto; flex-wrap: nowrap; }
 .seg-tabs.scroll button { white-space: nowrap; flex: none; }
-.scrub .scrubtop { display: flex; justify-content: space-between; align-items: center; font-size: 0.875rem; }
+.scrub .scrubtop { display: flex; justify-content: space-between; align-items: center; font-size: 1rem; }
 .scrub b { font-weight: 500; }
-.playbtn { color: var(--blue); font-size: 0.875rem; padding: 10px 6px; }
+.playbtn { color: var(--blue); font-size: 1rem; padding: 10px 6px; }
 .scrub input[type='range'] { width: 100%; margin-top: 10px; accent-color: var(--rain); }
-.scrub .tl { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--mute); margin-top: 4px; }
-.leg { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; font-size: 0.75rem; color: var(--ink-2); }
+.scrub .tl { display: flex; justify-content: space-between; font-size: 0.875rem; color: var(--mute); margin-top: 4px; }
+.leg { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; font-size: 0.875rem; color: var(--ink-2); }
 .leg i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; }
 /* Swatches approximate the NOAA tile colours (matched by eye against rendered tiles; the service publishes no usable legend). */
 .leg .l0 { background: #7c93cf; }
@@ -25,7 +25,7 @@
 .leg .l2 { background: #c9d84a; }
 .leg .l3 { background: #f2a33a; }
 .leg .l4 { background: #e5484d; }
-.hint.attr { font-size: 0.7188rem; }
+.hint.attr { font-size: 0.8438rem; }
 
 .frame.hide { opacity: 0; visibility: hidden; }
 
@@ -38,5 +38,5 @@
 .sresults button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .pickedbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding: 4px 8px 4px 16px; background: var(--card); border-radius: 22px; }
 .pickedbar .nm { font-size: 0.9375rem; }
-.pickedbar .mini { width: auto; padding: 0 14px; border-radius: 99px; font-size: 0.8125rem; white-space: nowrap; }
-.pickedbar .ok { width: auto; margin: 0 10px; font-size: 0.8125rem; }
+.pickedbar .mini { width: auto; padding: 0 14px; border-radius: 99px; font-size: 0.9375rem; white-space: nowrap; }
+.pickedbar .ok { width: auto; margin: 0 10px; font-size: 0.9375rem; }

@@ -145,12 +145,12 @@ export function TempChart({ hours, metric, startLabel = 'Now' }: { hours: Hour[]
           <rect x={x(i) - 2} y={BASE - bar} width={step * GROUP - 10} height={bar} rx="4" fill={wet === 'snow' ? '#8aa0c0' : '#4c8df6'} opacity=".85" />
         ) : null;
       })}
-      <g font-size={fTop} fill="#e8eaed" text-anchor="middle">
+      <g font-size={fTop} fill="var(--ink)" text-anchor="middle">
         {marks.map((i) => (
           <text x={clampX(x(i), fTop)} y={labelY(top(i), fTop)}>{label(vals[i] ?? 0, metric)}</text>
         ))}
       </g>
-      <g font-size={fTick} fill="#9aa4b2" text-anchor="middle">
+      <g font-size={fTick} fill="var(--mute)" text-anchor="middle">
         {ticks.map((i) => (
           <text x={clampX(x(i), fTick)} y={tickY(fTick)}>{i === 0 && startLabel !== null ? startLabel : fmtHour(win[i]?.time ?? '')}</text>
         ))}
