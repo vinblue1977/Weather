@@ -17,14 +17,26 @@
 .playbtn { color: var(--blue); font-size: 1rem; padding: 10px 6px; }
 .scrub input[type='range'] { width: 100%; margin-top: 10px; accent-color: var(--rain); }
 .scrub .tl { display: flex; justify-content: space-between; font-size: 0.875rem; color: var(--mute); margin-top: 4px; }
-.leg { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; font-size: 0.875rem; color: var(--ink-2); }
-.leg i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; }
-/* Swatches approximate the NOAA tile colours (matched by eye against rendered tiles; the service publishes no usable legend). */
-.leg .l0 { background: #7c93cf; }
-.leg .l1 { background: #2e9e5b; }
-.leg .l2 { background: #c9d84a; }
-.leg .l3 { background: #f2a33a; }
-.leg .l4 { background: #e5484d; }
+.leg { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; font-size: 0.875rem; color: var(--ink-2); }
+.legrow { display: grid; grid-template-columns: 3.25rem 1fr; align-items: center; gap: 8px; }
+.legrow b { font-weight: 500; }
+.legrow .ramp { display: flex; gap: 3px; }
+.legrow .ramp i { flex: 1; max-width: 3.5rem; height: 14px; border-radius: 3px; }
+.legrow.scale { grid-template-columns: 3.25rem 1fr 1fr; font-size: 0.8125rem; color: var(--mute); }
+.legrow.scale span:last-child { text-align: right; max-width: 18.5rem; }
+/* Swatches match the recoloured radar (frontend/src/map/radarColor.ts); the yellow, orange and red of heavy rain are NOAA's own. */
+.leg .r0 { background: #8ff0a4; }
+.leg .r1 { background: #60e28c; }
+.leg .r2 { background: #3ed260; }
+.leg .r3 { background: #e8e04a; }
+.leg .r4 { background: #f2a33a; }
+.leg .r5 { background: #e5484d; }
+.leg .s0 { background: #a5ecff; }
+.leg .s1 { background: #4fc3ff; }
+.leg .s2 { background: #3d8bff; }
+.leg .s3 { background: #5b5cf0; }
+.leg .s4 { background: #8a4fe8; }
+.leg .mx { background: #d66bff; }
 .hint.attr { font-size: 0.8438rem; }
 
 .frame.hide { opacity: 0; visibility: hidden; }

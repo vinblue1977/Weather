@@ -1,46 +1,83 @@
 /**
- * Recolours NOAA radar tiles for the dark map. NOAA draws its weakest echoes in a dull blue-grey that is hard to see
- * (and hard to tell from snow or rain), so the weak end of its colour ramp is replaced by flat, brighter colours:
- *   blue / grey (weakest)  -> pale cyan
- *   teal                   -> mint
- *   green                  -> bright green
- * Yellow, orange, red and magenta (heavy rain) are already vivid and are left alone. Alpha is never changed.
+ * Recolours NOAA radar tiles for the dark map. NOAA's tiles show intensity only (a blue/green/yellow/orange/red ramp,
+ * weakest echoes in a dull blue-grey that is hard to see), so each pixel is sorted into a colour band (blue/grey up to red) and
+ * redrawn in a palette for what is falling there: green for rain, blue for snow, purple for a wintry mix. Which palette
+ * applies comes from the air temperature (see temperature.ts); with no temperatures every echo is drawn as rain.
+ * Alpha is never changed. White and black (outlines, top-of-scale returns) are left alone.
+ *
  * NOAA publishes no colour table for the tiles, so the bands are hue ranges measured on real tiles (their ramp runs
- * blue 210-240°, cyan 180°, teal 150°, green 120°, yellow-green 90°, yellow 60°, orange 30°, red 0°).
+ * blue 210-240°, cyan 180°, teal 150°, green 120°, yellow-green 90°, yellow 60°, orange 30°, red 0°, magenta 300°).
  */
+import { CELLS } from './temperature';
 
-export const PALE_CYAN: readonly [number, number, number] = [165, 236, 255];
-export const MINT: readonly [number, number, number] = [110, 228, 200];
-export const GREEN: readonly [number, number, number] = [62, 210, 96];
+type Rgb = readonly [number, number, number];
 
-/** Below this saturation a pixel is grey. NOAA's weakest echoes are mid-grey; white and black (outlines, top-of-scale returns) are left alone. */
+/** Rain's weak end: bands 0-2 (blue/grey, teal, green). Yellow, orange and red are NOAA's own and stay as they are. */
+export const LIGHT_GREEN: Rgb = [143, 240, 164];
+export const MINT: Rgb = [96, 226, 140];
+export const GREEN: Rgb = [62, 210, 96];
+const RAIN: readonly Rgb[] = [LIGHT_GREEN, MINT, GREEN];
+
+/** Snow: weakest to most intense. */
+export const SNOW: readonly Rgb[] = [
+  [165, 236, 255],
+  [79, 195, 255],
+  [61, 139, 255],
+  [91, 92, 240],
+  [138, 79, 232],
+];
+
+/** Wintry mix: one purple for the weak end; the heavy yellow-to-red echoes keep their own colours so severity still shows. */
+export const MIX: Rgb = [214, 107, 255];
+
+/** Below this saturation a pixel is grey. NOAA's weakest echoes are mid-grey. */
 const GREY_SATURATION = 0.12;
 const GREY_MIN = 60;
 const GREY_MAX = 225;
 
-/** Rewrites RGBA pixels in place. */
-export function recolor(px: Uint8ClampedArray): void {
+/** The colour band of a pixel: 0 blue/grey, 1 teal, 2 green, 3 yellow, 4 orange, 5 red/magenta; -1 when it is not radar. */
+function band(r: number, g: number, b: number): number {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const delta = max - min;
+  if (max === 0 || delta / max < GREY_SATURATION) return max >= GREY_MIN && max <= GREY_MAX ? 0 : -1;
+  let h: number;
+  if (max === r) h = ((g - b) / delta) % 6;
+  else if (max === g) h = (b - r) / delta + 2;
+  else h = (r - g) / delta + 4;
+  h = (h * 60 + 360) % 360;
+  if (h >= 190 && h < 270) return 0;
+  if (h >= 140 && h < 190) return 1;
+  if (h >= 75 && h < 140) return 2;
+  if (h >= 45 && h < 75) return 3;
+  if (h >= 15 && h < 45) return 4;
+  return 5;
+}
+
+/** Which of the five snow shades each band uses (teal and green share one). */
+const SNOW_SHADE = [0, 1, 1, 2, 3, 4] as const;
+
+/**
+ * Rewrites RGBA pixels in place. `phases` is the CELLS x CELLS rain/mix/snow map of the tile (0 rain, 1 mix, 2 snow, see
+ * tilePhases); without it every echo is rain. `width` is the tile's width in px.
+ */
+export function recolor(px: Uint8ClampedArray, width = 256, phases: Uint8Array | null = null): void {
+  const cell = width / CELLS;
   for (let i = 0; i + 3 < px.length; i += 4) {
     if (px[i + 3] === 0) continue;
-    const r = px[i] ?? 0;
-    const g = px[i + 1] ?? 0;
-    const b = px[i + 2] ?? 0;
-    const max = Math.max(r, g, b);
-    const min = Math.min(r, g, b);
-    const delta = max - min;
-    let to: readonly [number, number, number] | null = null;
-    if (max === 0 || delta / max < GREY_SATURATION) {
-      if (max >= GREY_MIN && max <= GREY_MAX) to = PALE_CYAN;
-    } else {
-      let h: number;
-      if (max === r) h = ((g - b) / delta) % 6;
-      else if (max === g) h = (b - r) / delta + 2;
-      else h = (r - g) / delta + 4;
-      h = (h * 60 + 360) % 360;
-      if (h >= 190 && h < 270) to = PALE_CYAN;
-      else if (h >= 140 && h < 190) to = MINT;
-      else if (h >= 75 && h < 140) to = GREEN;
+    const l = band(px[i] ?? 0, px[i + 1] ?? 0, px[i + 2] ?? 0);
+    if (l < 0) continue;
+    let phase = 0;
+    if (phases) {
+      const n = i / 4;
+      const cx = Math.min(CELLS - 1, Math.floor((n % width) / cell));
+      const cy = Math.min(CELLS - 1, Math.floor(Math.floor(n / width) / cell));
+      phase = phases[cy * CELLS + cx] ?? 0;
     }
+    let to: Rgb | null;
+    if (phase === 2) to = SNOW[SNOW_SHADE[l] ?? 0] ?? null;
+    else if (phase === 1) to = l <= 2 ? MIX : null; // heavy echoes keep NOAA's own yellow-to-red
+    else to = RAIN[l] ?? null;
     if (to) {
       px[i] = to[0];
       px[i + 1] = to[1];

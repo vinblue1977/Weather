@@ -8,6 +8,7 @@ import { zoomBy, type View } from '../map/geo';
 import { ATTRIBUTION, frameLabel, frameOffsets, frameTime, inRadarCoverage, needsRefresh, radarStatus, REFRESH_MS, STATUS_TEXT } from '../map/radar';
 import { MapSearch } from '../map/MapSearch';
 import { addNote, pickedAfterEdit, placeLabel, placeToView } from '../map/search';
+import { loadTemps, TEMPS_REFRESH_MS, type TempGrid } from '../map/temperature';
 import { TileMap, type TileCounts } from '../map/TileMap';
 import type { Place } from '../weather/types';
 import '../map/map.css';
@@ -18,6 +19,22 @@ const PLAY_MS = 700;
 
 function viewFor(c: City | null): View {
   return c ? { lat: c.lat, lon: c.lon, zoom: CITY_ZOOM } : US_CENTER;
+}
+
+/** Air temperatures for the rain/snow colours: 'pending' until the first answer, null when they could not be fetched. */
+function useTemps(retry: number): TempGrid | null | 'pending' {
+  const [temps, setTemps] = useState<TempGrid | null | 'pending'>('pending');
+  useEffect(() => {
+    let alive = true;
+    const load = () => void loadTemps(fetch.bind(globalThis)).then((t) => alive && setTemps(t));
+    load();
+    const id = setInterval(load, TEMPS_REFRESH_MS);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [retry]);
+  return temps;
 }
 
 /** Radar over the selected saved city, with the past hour to scrub or play. */
@@ -34,6 +51,7 @@ export function MapScreen() {
   const [nonce, setNonce] = useState(0);
   const [counts, setCounts] = useState<TileCounts>({ loaded: 0, failed: 0, total: 0 });
   const online = useOnline();
+  const temps = useTemps(nonce);
   // Search: the text, whether the results list is open, and the place picked from it (shown as a pin; never saved by itself).
   const [searchText, setSearchText] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -146,6 +164,7 @@ export function MapScreen() {
           marker={picked ? { lat: picked.lat, lon: picked.lon, label: picked.name } : city ? { lat: city.lat, lon: city.lon, label: city.name } : undefined}
           nonce={nonce}
           onCounts={setCounts}
+          temps={temps}
         />
         <div class="zoom">
           <button type="button" aria-label="Zoom in" onClick={() => setView((v) => zoomBy(v, 1))}>+</button>
@@ -177,16 +196,15 @@ export function MapScreen() {
           }}
         />
         <div class="tl"><span>1 hour ago</span><span>Latest</span></div>
-        <div class="leg" aria-label="Radar intensity">
-          <span><i class="l0" />Very light</span>
-          <span><i class="l1" />Light</span>
-          <span><i class="l2" />Moderate</span>
-          <span><i class="l3" />Heavy</span>
-          <span><i class="l4" />Intense</span>
+        <div class="leg" role="group" aria-label="Radar colours">
+          <div class="legrow"><b>Rain</b><span class="ramp"><i class="r0" /><i class="r1" /><i class="r2" /><i class="r3" /><i class="r4" /><i class="r5" /></span></div>
+          <div class="legrow"><b>Snow</b><span class="ramp"><i class="s0" /><i class="s1" /><i class="s2" /><i class="s3" /><i class="s4" /></span></div>
+          <div class="legrow"><b>Mix</b><span class="ramp"><i class="mx" /></span></div>
+          <div class="legrow scale"><b /><span>Very light</span><span>Intense</span></div>
         </div>
       </div>
       {!city && <p class="hint">Add a city to start the map there. <a href="#/cities/add">Add a city</a></p>}
-      <p class="hint">Radar shows how intense the precipitation is, not whether it is rain or snow. Check the temperature: near or below freezing, pale blue is usually snow.</p>
+      <p class="hint">Radar shows how intense the precipitation is. Green is rain, blue is snow and purple is a wintry mix, guessed from the air temperature, so check your forecast near freezing.</p>
       <p class="hint attr">{ATTRIBUTION}</p>
     </>
   );
