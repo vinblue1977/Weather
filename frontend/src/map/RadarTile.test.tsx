@@ -3,16 +3,18 @@ import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { PALE_CYAN } from './radarColor';
+import { LIGHT_GREEN, SNOW } from './radarColor';
 import { RadarTile } from './RadarTile';
+import { COLS, ROWS, type TempGrid } from './temperature';
 
 let box: HTMLDivElement;
+const cold = (): TempGrid => ({ temps: new Array<number>(ROWS * COLS).fill(15) });
 const onOk = vi.fn();
 const onErr = vi.fn();
 
-function mount() {
+function mount(temps?: TempGrid | null | 'pending') {
   act(() => {
-    render(<RadarTile url="https://radar.test/t.png" left={1} top={2} onOk={onOk} onErr={onErr} />, box);
+    render(<RadarTile url="https://radar.test/t.png" z={6} x={17} y={25} temps={temps} left={1} top={2} onOk={onOk} onErr={onErr} />, box);
   });
   return box.querySelector('img') as HTMLImageElement;
 }
@@ -59,7 +61,7 @@ describe('RadarTile', () => {
 
     await loaded(img);
     expect(onOk).toHaveBeenCalledTimes(1);
-    expect([...data]).toEqual([...PALE_CYAN, 255]);
+    expect([...data]).toEqual([...LIGHT_GREEN, 255]);
     expect(putImageData).toHaveBeenCalled();
     expect(img.getAttribute('src')).toBe('blob:recoloured');
 
@@ -120,5 +122,50 @@ describe('RadarTile', () => {
       render(null, box);
     });
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:recoloured');
+  });
+
+  const settle = () =>
+    act(async () => {
+      for (let i = 0; i < 4; i++) await Promise.resolve();
+    });
+
+  it('draws rain at once while the temperatures load, then redraws snow where it is freezing', async () => {
+    const data = new Uint8ClampedArray(256 * 256 * 4);
+    data.set([0x63, 0x76, 0xa8, 255]);
+    fakeCanvas(() => ({ data }));
+    const img = mount('pending');
+    await loaded(img);
+    expect(onOk).toHaveBeenCalledTimes(1);
+    expect([...data.slice(0, 4)]).toEqual([...LIGHT_GREEN, 255]);
+    expect(img.getAttribute('src')).toBe('blob:recoloured');
+
+    mount(cold());
+    await settle();
+    expect([...data.slice(0, 4)]).toEqual([...(SNOW[0] ?? []), 255]);
+  });
+
+  it('redraws when temperatures arrive after an earlier failure, and not when they fail again', async () => {
+    const data = new Uint8ClampedArray(256 * 256 * 4);
+    data.set([0x63, 0x76, 0xa8, 255]);
+    const put = fakeCanvas(() => ({ data }));
+    const img = mount(null);
+    await loaded(img);
+    const drawn = put.mock.calls.length;
+    mount(null);
+    await settle();
+    expect(put.mock.calls.length).toBe(drawn);
+
+    mount(cold());
+    await settle();
+    expect(put.mock.calls.length).toBe(drawn + 1);
+    expect([...data.slice(0, 4)]).toEqual([...(SNOW[0] ?? []), 255]);
+  });
+
+  it('draws rain when the temperatures could not be fetched', async () => {
+    const data = new Uint8ClampedArray([0x63, 0x76, 0xa8, 255]);
+    fakeCanvas(() => ({ data }));
+    const img = mount(null);
+    await loaded(img);
+    expect([...data]).toEqual([...LIGHT_GREEN, 255]);
   });
 });

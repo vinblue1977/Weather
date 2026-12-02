@@ -43,6 +43,7 @@ function loadActiveRadarTiles() {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-11-30T22:00:00Z'));
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('no network in tests')));
   setOnline(true);
   resetStores();
   box = document.createElement('div');
@@ -55,6 +56,7 @@ afterEach(() => {
   });
   box.remove();
   resetStores();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -69,12 +71,13 @@ describe('MapScreen', () => {
     expect(box.textContent).toContain('Add a city to start the map there.');
   });
 
-  it('shows the radar legend, including very light echoes, and says radar cannot tell rain from snow', () => {
+  it('shows the rain, snow and mix legend and explains how the type is chosen', () => {
     mount(<MapScreen />);
 
-    const items = [...box.querySelectorAll('[aria-label="Radar intensity"] span')].map((s) => s.textContent);
-    expect(items).toEqual(['Very light', 'Light', 'Moderate', 'Heavy', 'Intense']);
-    expect(box.textContent).toContain('not whether it is rain or snow');
+    const rows = [...box.querySelectorAll('[aria-label="Radar colours"] .legrow:not(.scale) b')].map((b) => b.textContent);
+    expect(rows).toEqual(['Rain', 'Snow', 'Mix']);
+    expect(box.textContent).toContain('Very light');
+    expect(box.textContent).toContain('Green is rain, blue is snow and purple is a wintry mix');
   });
 
   it('switches saved cities, zooms, plays radar frames, and handles radar status transitions', () => {

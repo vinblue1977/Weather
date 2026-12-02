@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { pan, toPixel, visibleTiles, zoomBy, type Size, type View } from './geo';
 import { baseUrl, radarUrl } from './radar';
 import { RadarTile } from './RadarTile';
+import type { TempGrid } from './temperature';
 
 /** CARTO key from the build (VITE_CARTO_KEY); empty in dev and tests, which use the keyless URL. */
 const CARTO_KEY = import.meta.env.VITE_CARTO_KEY;
@@ -24,10 +25,12 @@ interface Props {
   /** Bump to reload radar tiles after an error. */
   nonce: number;
   onCounts: (c: TileCounts) => void;
+  /** Air temperatures for rain-or-snow colours (see RadarTile). */
+  temps?: TempGrid | null | 'pending';
 }
 
 /** A small slippy map: dark base tiles with radar frames on top. Drag to pan, the buttons zoom. No map library. */
-export function TileMap({ view, onView, frames, current, marker, nonce, onCounts }: Props) {
+export function TileMap({ view, onView, frames, current, marker, nonce, onCounts, temps }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Size>({ w: 360, h: 420 });
   const drag = useRef<{ x: number; y: number } | null>(null);
@@ -98,7 +101,7 @@ export function TileMap({ view, onView, frames, current, marker, nonce, onCounts
             {tiles.map((t) => {
               const url = radarUrl(time, t.z, t.x, t.y);
               return (
-                <RadarTile key={url} url={url} left={t.left} top={t.top} onOk={() => record(url, 'ok')} onErr={() => record(url, 'err')} />
+                <RadarTile key={url} url={url} z={t.z} x={t.x} y={t.y} temps={temps} left={t.left} top={t.top} onOk={() => record(url, 'ok')} onErr={() => record(url, 'err')} />
               );
             })}
           </div>
