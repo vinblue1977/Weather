@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { pan, toPixel, visibleTiles, zoomBy, type Size, type View } from './geo';
+import { clampScale, pan, pinchView, toPixel, visibleTiles, zoomBy, type Point, type Size, type View } from './geo';
 import { alertsUrl, baseUrl, radarUrl } from './radar';
 import { AlertsTile } from './AlertsTile';
 import { RadarTile } from './RadarTile';
@@ -39,11 +39,15 @@ interface Props {
   onAlertsFailed?: (failed: boolean) => void;
 }
 
-/** A small slippy map: dark base tiles with radar frames on top. Drag to pan, the buttons zoom. No map library. */
+/** A small slippy map: dark base tiles with radar frames on top. Drag to pan; pinch or the buttons zoom. No map library. */
 export function TileMap({ view, onView, frames, current, marker, nonce, onCounts, temps, wind, alerts = false, alertsStamp = 0, onAlertsFailed }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Size>({ w: 360, h: 420 });
-  const drag = useRef<{ x: number; y: number } | null>(null);
+  // Fingers (or the mouse button) currently down, by pointer id, in box px. One drags; two pinch.
+  const pointers = useRef(new Map<number, Point>());
+  const pinch = useRef<{ view: View; from: Point; dist: number; to: Point; scale: number } | null>(null);
+  // While pinching, the drawn layers are only stretched; tiles for the new zoom level load when the fingers lift.
+  const [stretch, setStretch] = useState<{ transform: string; scale: number } | null>(null);
   // Outcome per radar tile url, so panning (which keeps most tiles) does not lose the count. Tagged with the retry
   // number, so a retry starts clean without a post-render reset that could wipe an already-cached tile's result.
   const [stored, setStored] = useState<{ nonce: number; map: Record<string, 'ok' | 'err'> }>({ nonce, map: {} });
@@ -77,19 +81,49 @@ export function TileMap({ view, onView, frames, current, marker, nonce, onCounts
   const markAlert = (url: string, bad: boolean) => setAlertErr((r) => ({ nonce, map: { ...(r.nonce === nonce ? r.map : {}), [url]: bad } }));
   useEffect(() => onAlertsFailed?.(alertsFailed), [alertsFailed]);
 
+  const at = (e: PointerEvent): Point => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  /** Midpoint and spread of the first two pointers. */
+  const fingers = () => {
+    const [a, b] = [...pointers.current.values()];
+    if (!a || !b) return null;
+    return { mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
+  };
   const onDown = (e: PointerEvent) => {
-    drag.current = { x: e.clientX, y: e.clientY };
+    // A third finger is ignored.
+    if (pointers.current.size >= 2) return;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    pointers.current.set(e.pointerId, at(e));
+    const f = fingers();
+    if (f) pinch.current = { view, from: f.mid, dist: f.dist, to: f.mid, scale: 1 };
   };
   const onMove = (e: PointerEvent) => {
-    const d = drag.current;
-    if (!d) return;
-    drag.current = { x: e.clientX, y: e.clientY };
-    onView(pan(view, e.clientX - d.x, e.clientY - d.y));
+    const last = pointers.current.get(e.pointerId);
+    if (!last) return;
+    const next = at(e);
+    pointers.current.set(e.pointerId, next);
+    const p = pinch.current;
+    const f = fingers();
+    if (p && f) {
+      p.to = f.mid;
+      p.scale = clampScale(view, f.dist / p.dist);
+      setStretch({ transform: `translate(${p.to.x - p.scale * p.from.x}px, ${p.to.y - p.scale * p.from.y}px) scale(${p.scale})`, scale: p.scale });
+    } else onView(pan(view, next.x - last.x, next.y - last.y));
   };
-  const onUp = () => {
-    drag.current = null;
+  /** A finger left. A finished pinch settles on a zoom level; a cancelled one is dropped. The other finger can go on dragging. */
+  const release = (e: PointerEvent, commit: boolean) => {
+    if (!pointers.current.delete(e.pointerId)) return;
+    const p = pinch.current;
+    if (!p) return;
+    pinch.current = null;
+    setStretch(null);
+    // If something else moved the map meanwhile (a city or zoom button), that wins.
+    if (commit && p.view === view) onView(pinchView(view, size, p.from, p.to, p.scale));
   };
+  const onUp = (e: PointerEvent) => release(e, true);
+  const onCancel = (e: PointerEvent) => release(e, false);
   const onKey = (e: KeyboardEvent) => {
     const step = 80;
     const moves: Record<string, [number, number]> = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
@@ -104,39 +138,41 @@ export function TileMap({ view, onView, frames, current, marker, nonce, onCounts
   const pin = marker ? toPixel(view, size, marker.lat, marker.lon) : null;
 
   return (
-    <div class="tmap" ref={box} role="application" aria-label="Radar map" tabIndex={0} onKeyDown={onKey} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
-      {tiles.map((t) => (
-        <img key={`b${t.z}/${t.x}/${t.y}`} class="tile" alt="" draggable={false} src={baseUrl(t.z, t.x, t.y, CARTO_KEY)} style={{ left: `${t.left}px`, top: `${t.top}px` }} />
-      ))}
-      {frames.map((time, i) => {
-        // The visible frame plus its neighbours stay mounted (the others are hidden), so playing and scrubbing show
-        // already-loaded tiles instead of blanks, while the radar server sees at most three frames at once.
-        const near = i === current || i === (current + 1) % frames.length || i === (current - 1 + frames.length) % frames.length;
-        if (!near) return null;
-        return (
-          <div class={i === current ? 'frame' : 'frame hide'} key={`f${time ?? 'latest'}-${nonce}`} aria-hidden={i === current ? undefined : true}>
-            {tiles.map((t) => {
-              const url = radarUrl(time, t.z, t.x, t.y);
-              return (
-                <RadarTile key={url} url={url} z={t.z} x={t.x} y={t.y} temps={temps} left={t.left} top={t.top} onOk={() => record(url, 'ok')} onErr={() => record(url, 'err')} />
-              );
-            })}
+    <div class="tmap" ref={box} role="application" aria-label="Radar map" tabIndex={0} onKeyDown={onKey} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel} onLostPointerCapture={onCancel}>
+      <div class="maplayers" style={{ transform: stretch?.transform ?? '' }}>
+        {tiles.map((t) => (
+          <img key={`b${t.z}/${t.x}/${t.y}`} class="tile" alt="" draggable={false} src={baseUrl(t.z, t.x, t.y, CARTO_KEY)} style={{ left: `${t.left}px`, top: `${t.top}px` }} />
+        ))}
+        {frames.map((time, i) => {
+          // The visible frame plus its neighbours stay mounted (the others are hidden), so playing and scrubbing show
+          // already-loaded tiles instead of blanks, while the radar server sees at most three frames at once.
+          const near = i === current || i === (current + 1) % frames.length || i === (current - 1 + frames.length) % frames.length;
+          if (!near) return null;
+          return (
+            <div class={i === current ? 'frame' : 'frame hide'} key={`f${time ?? 'latest'}-${nonce}`} aria-hidden={i === current ? undefined : true}>
+              {tiles.map((t) => {
+                const url = radarUrl(time, t.z, t.x, t.y);
+                return (
+                  <RadarTile key={url} url={url} z={t.z} x={t.x} y={t.y} temps={temps} left={t.left} top={t.top} onOk={() => record(url, 'ok')} onErr={() => record(url, 'err')} />
+                );
+              })}
+            </div>
+          );
+        })}
+        {alerts
+          ? tiles.map((t) => {
+              const url = alertsUrl(t.z, t.x, t.y, alertsStamp);
+              return <AlertsTile key={`w${t.z}/${t.x}/${t.y}-${nonce}`} url={url} left={t.left} top={t.top} onOk={() => markAlert(url, false)} onErr={() => markAlert(url, true)} />;
+            })
+          : null}
+        {wind && !stretch ? <WindLayer grid={wind} view={view} size={size} /> : null}
+        {marker && pin ? (
+          <div class="pin" style={{ left: `${pin.x}px`, top: `${pin.y}px`, transform: stretch ? `scale(${1 / stretch.scale}) translate(-6px, -6px)` : '' }}>
+            <i />
+            <span>{marker.label}</span>
           </div>
-        );
-      })}
-      {alerts
-        ? tiles.map((t) => {
-            const url = alertsUrl(t.z, t.x, t.y, alertsStamp);
-            return <AlertsTile key={`w${t.z}/${t.x}/${t.y}-${nonce}`} url={url} left={t.left} top={t.top} onOk={() => markAlert(url, false)} onErr={() => markAlert(url, true)} />;
-          })
-        : null}
-      {wind ? <WindLayer grid={wind} view={view} size={size} /> : null}
-      {marker && pin ? (
-        <div class="pin" style={{ left: `${pin.x}px`, top: `${pin.y}px` }}>
-          <i />
-          <span>{marker.label}</span>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
     </div>
   );
 }

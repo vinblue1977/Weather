@@ -59,6 +59,30 @@ export function zoomBy(view: View, delta: number): View {
   return { ...view, zoom: clampZoom(view.zoom + delta) };
 }
 
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/** A pinch scale limited to what the zoom range allows from this view. */
+export function clampScale(view: View, scale: number): number {
+  return Math.min(2 ** (MAX_ZOOM - view.zoom), Math.max(2 ** (MIN_ZOOM - view.zoom), scale));
+}
+
+/**
+ * The view after a pinch that began with the fingers centred on `from` and ended centred on `to` (box px): the zoom level
+ * nearest the scale, with the place that was under `from` now under `to`.
+ */
+export function pinchView(view: View, size: Size, from: Point, to: Point, scale: number): View {
+  const zoom = clampZoom(view.zoom + Math.log2(clampScale(view, scale)));
+  const factor = 2 ** (zoom - view.zoom);
+  const c = project(view.lat, view.lon, view.zoom);
+  const max = TILE * 2 ** zoom;
+  const x = (c.x + from.x - size.w / 2) * factor - (to.x - size.w / 2);
+  const y = (c.y + from.y - size.h / 2) * factor - (to.y - size.h / 2);
+  return { zoom, ...unproject(Math.min(max, Math.max(0, x)), Math.min(max, Math.max(0, y)), zoom) };
+}
+
 /** The tiles that cover a map box centred on the view, with their pixel offsets. Tiles outside the world are skipped. */
 export function visibleTiles(view: View, size: Size): TileRef[] {
   const z = clampZoom(view.zoom);
