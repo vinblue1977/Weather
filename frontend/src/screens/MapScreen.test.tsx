@@ -4,6 +4,7 @@ import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as data from '../data';
+import { resetWindCache, WIND_COLS, WIND_ROWS } from '../map/wind';
 import { MapScreen } from './MapScreen';
 
 let box: HTMLDivElement;
@@ -40,6 +41,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('no network in tests')));
   setOnline(true);
   resetStores();
+  resetWindCache();
   box = document.createElement('div');
   document.body.appendChild(box);
 });
@@ -86,9 +88,7 @@ describe('MapScreen', () => {
       button.click();
     });
     expect(button.getAttribute('aria-expanded')).toBe('true');
-    const radar = box.querySelector('#layers-panel [aria-label="Radar"]') as HTMLButtonElement;
-    expect(radar.disabled).toBe(true);
-    expect(radar.getAttribute('aria-checked')).toBe('true');
+    expect([...box.querySelectorAll('#layers-panel .lrow')].map((r) => r.textContent?.trim())).toEqual(['Wind', 'Alerts']);
 
     const toggle = box.querySelector('#layers-panel [aria-label="Alerts"]') as HTMLButtonElement;
     act(() => {
@@ -142,6 +142,53 @@ describe('MapScreen', () => {
     });
     expect(box.querySelector('.legrow[role="alert"]')?.textContent).toContain('Warnings could not be loaded');
     expect(box.querySelectorAll('img.alerts:not(.pre)')).toHaveLength(loaders.length);
+  });
+
+  it('draws wind arrows only while Wind is on, with its legend and credit', async () => {
+    const body = Array.from({ length: WIND_ROWS * WIND_COLS }, () => ({ current: { wind_speed_10m: 12, wind_direction_10m: 270 } }));
+    const fetcher = vi.fn((url: string) =>
+      url.includes('wind_speed_10m') ? Promise.resolve(new Response(JSON.stringify(body))) : Promise.reject(new Error('no network in tests')),
+    );
+    vi.stubGlobal('fetch', fetcher);
+    mount(<MapScreen />);
+    const windCalls = () => fetcher.mock.calls.filter(([url]) => url.includes('wind_speed_10m')).length;
+    expect(windCalls()).toBe(0);
+    act(() => {
+      (box.querySelector('button[aria-label="Layers"]') as HTMLButtonElement).click();
+    });
+    const toggle = box.querySelector('#layers-panel [aria-label="Wind"]') as HTMLButtonElement;
+    act(() => {
+      toggle.click();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(windCalls()).toBe(1);
+    expect(box.querySelectorAll('svg.wind path').length).toBeGreaterThan(10);
+    expect(box.textContent).toContain('20+ mph');
+    expect(box.textContent).toContain('Current wind (not the radar time): Open-Meteo');
+
+    act(() => {
+      toggle.click();
+    });
+    expect(box.querySelector('svg.wind')).toBeNull();
+    expect(box.textContent).not.toContain('20+ mph');
+  });
+
+  it('says so when wind cannot be loaded', async () => {
+    mount(<MapScreen />);
+    act(() => {
+      (box.querySelector('button[aria-label="Layers"]') as HTMLButtonElement).click();
+    });
+    act(() => {
+      (box.querySelector('#layers-panel [aria-label="Wind"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(box.querySelector('.legrow[role="alert"]')?.textContent).toContain('Wind could not be loaded.');
+    expect(box.querySelector('svg.wind')).toBeNull();
   });
 
   it('closes the Layers panel with Escape or a tap outside it', () => {

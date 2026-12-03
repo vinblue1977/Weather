@@ -7,6 +7,7 @@
 .tile.radar { opacity: .85; }
 .tile.radar.wait { visibility: hidden; }
 .tile.alerts { opacity: .8; }
+.wind { position: absolute; left: 0; top: 0; pointer-events: none; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .pin { position: absolute; transform: translate(-6px, -6px); pointer-events: none; display: flex; align-items: center; gap: 6px; font-size: 0.875rem; font-weight: 600; white-space: nowrap; text-shadow: 0 0 4px #000, 0 0 2px #000; }
 .pin i { width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 3px solid var(--bg); box-sizing: content-box; margin: -3px; flex: none; }
 .zoom { z-index: 2; position: absolute; right: 12px; top: 12px; display: flex; flex-direction: column; gap: 6px; }
@@ -46,6 +47,12 @@
 .leg .s3 { background: #967afa; }
 .leg .s4 { background: #805af0; }
 .leg .mx { background: #ff78be; }
+.leg .windrow { display: flex; align-items: center; gap: 8px; }
+.leg .windrow .ramp { flex: 1; }
+.leg .w0 { background: #9aa3ae; }
+.leg .w1 { background: #e5e7eb; }
+.leg .w2 { background: #fff; }
+.legnote { font-size: 0.8125rem; color: var(--mute); }
 .hint.attr { font-size: 0.8438rem; }
 
 .frame.hide { opacity: 0; visibility: hidden; }
