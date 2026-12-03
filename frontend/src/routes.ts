@@ -5,7 +5,7 @@ export const TABS = [
   { href: '#/alerts', label: 'Alerts' },
 ] as const;
 
-export type Screen = 'today' | 'map' | 'cities' | 'add' | 'alerts' | 'settings';
+export type Screen = 'today' | 'map' | 'cities' | 'add' | 'alerts';
 
 const SCREENS: Record<string, Screen> = {
   '#/': 'today',
@@ -13,7 +13,6 @@ const SCREENS: Record<string, Screen> = {
   '#/cities': 'cities',
   '#/cities/add': 'add',
   '#/alerts': 'alerts',
-  '#/settings': 'settings',
 };
 
 /** The path part of a hash, without any `?query`. */
@@ -21,6 +20,8 @@ function pathOf(hash: string): string {
   const h = hash.split('?')[0] ?? '';
   // Push notifications open `/#alerts` (backend/alerts/message.py); the app's own links are `#/alerts`.
   if (h === '#alerts') return '#/alerts';
+  // Settings moved into the Alerts tab; old `#/settings` links land there.
+  if (h === '#/settings') return '#/alerts';
   return h === '' || h === '#' ? '#/' : h.length > 2 && h.endsWith('/') ? h.slice(0, -1) : h;
 }
 
