@@ -13,6 +13,11 @@ interface Props {
   onToggle: () => void;
 }
 
+/** "40%", "0%" when dry, a dash when the chance is unknown. */
+function popLabel(pop: number | null): string {
+  return pop === null ? '–' : `${Math.round(pop)}%`;
+}
+
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div class="st">
@@ -37,7 +42,7 @@ export function ForecastDay({ day, index, allHours, min, span, open, onToggle }:
       <button type="button" class="d" aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={onToggle}>
         <b>{name}</b>
         <span aria-hidden="true">{cond.emoji}</span>
-        <span class="p">{day.pop === null ? '–' : day.pop >= 10 ? `${Math.round(day.pop)}%` : ''}</span>
+        <span class="p">{popLabel(day.pop)}</span>
         <span class="r"><i style={{ left: `${((day.lo - min) / span) * 100}%`, right: `${100 - ((day.hi - min) / span) * 100}%` }} /></span>
         <span class="tt"><b>{Math.round(day.hi)}°</b> {Math.round(day.lo)}°<span class={open ? 'chev up' : 'chev'} aria-hidden="true">›</span></span>
       </button>
@@ -47,7 +52,7 @@ export function ForecastDay({ day, index, allHours, min, span, open, onToggle }:
           {hours.length >= 2 ? <TempChart hours={hours} metric="temp" startLabel={null} /> : null}
           <div class="sts">
             <Stat label="High / Low" value={`${Math.round(day.hi)}° / ${Math.round(day.lo)}°`} />
-            <Stat label="Precip chance" value={day.pop === null ? '–' : `${Math.round(day.pop)}%`} />
+            <Stat label="Precip chance" value={popLabel(day.pop)} />
             <Stat label="Rain" value={fmtAmount(day.rain)} />
             <Stat label="Snow" value={fmtAmount(day.snow)} />
             <Stat label="Wind" value={wind.wind === null ? '–' : `${Math.round(wind.wind)} mph${dir === null ? '' : ` ${compass(dir)}`}`} />
