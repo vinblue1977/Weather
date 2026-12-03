@@ -11,8 +11,8 @@ const hours: Hour[] = Array.from({ length: 24 }, (_, i) => ({
 
 type Node = VNode<{ children?: Node | Node[]; [key: string]: unknown }>;
 
-function render(open: boolean): Node {
-  return ForecastDay({ day, index: 1, allHours: hours, min: 20, span: 40, open, onToggle: () => {} }) as Node;
+function render(open: boolean, d: Day = day): Node {
+  return ForecastDay({ day: d, index: 1, allHours: hours, min: 20, span: 40, open, onToggle: () => {} }) as Node;
 }
 
 function kids(n: Node): Node[] {
@@ -33,6 +33,26 @@ describe('ForecastDay', () => {
     const open = kids(render(true));
     expect(open[0]?.props).toMatchObject({ 'aria-expanded': true, 'aria-controls': 'day-2026-11-30' });
     expect(open[1]?.props).toMatchObject({ id: 'day-2026-11-30', role: 'region', 'aria-label': 'Mon details' });
+  });
+
+  it('shows the precipitation chance for every day, 0% included, and a dash only when unknown', () => {
+    const label = (pop: number | null) => {
+      const btn = kids(render(false, { ...day, pop }))[0] as Node;
+      const p = kids(btn).find((c) => c.props.class === 'p') as Node;
+      return String(p.props.children);
+    };
+    expect(label(0)).toBe('0%');
+    expect(label(4.4)).toBe('4%');
+    expect(label(80)).toBe('80%');
+    expect(label(null)).toBe('–');
+    expect(label(0.4)).toBe('0%');
+    expect(label(99.6)).toBe('100%');
+
+    // The open panel says the same thing.
+    const panel = kids(render(true, { ...day, pop: 0 }))[1] as Node;
+    const stat = JSON.stringify(panel.props.children);
+    expect(stat).toContain('Precip chance');
+    expect(stat).toContain('0%');
   });
 
   it('has no block elements inside the button', () => {
