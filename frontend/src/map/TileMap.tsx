@@ -5,6 +5,8 @@ import { alertsUrl, baseUrl, radarUrl } from './radar';
 import { AlertsTile } from './AlertsTile';
 import { RadarTile } from './RadarTile';
 import type { TempGrid } from './temperature';
+import type { WindGrid } from './wind';
+import { WindLayer } from './WindLayer';
 
 /** CARTO key from the build (VITE_CARTO_KEY); empty in dev and tests, which use the keyless URL. */
 const CARTO_KEY = import.meta.env.VITE_CARTO_KEY;
@@ -28,6 +30,8 @@ interface Props {
   onCounts: (c: TileCounts) => void;
   /** Air temperatures for rain-or-snow colours (see RadarTile). */
   temps?: TempGrid | null | 'pending';
+  /** Draw wind arrows from this grid. */
+  wind?: WindGrid | null;
   /** Draw the NWS warnings layer over the radar; `alertsStamp` changes when its tiles should be fetched again. */
   alerts?: boolean;
   alertsStamp?: number;
@@ -36,7 +40,7 @@ interface Props {
 }
 
 /** A small slippy map: dark base tiles with radar frames on top. Drag to pan, the buttons zoom. No map library. */
-export function TileMap({ view, onView, frames, current, marker, nonce, onCounts, temps, alerts = false, alertsStamp = 0, onAlertsFailed }: Props) {
+export function TileMap({ view, onView, frames, current, marker, nonce, onCounts, temps, wind, alerts = false, alertsStamp = 0, onAlertsFailed }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Size>({ w: 360, h: 420 });
   const drag = useRef<{ x: number; y: number } | null>(null);
@@ -126,6 +130,7 @@ export function TileMap({ view, onView, frames, current, marker, nonce, onCounts
             return <AlertsTile key={`w${t.z}/${t.x}/${t.y}-${nonce}`} url={url} left={t.left} top={t.top} onOk={() => markAlert(url, false)} onErr={() => markAlert(url, true)} />;
           })
         : null}
+      {wind ? <WindLayer grid={wind} view={view} size={size} /> : null}
       {marker && pin ? (
         <div class="pin" style={{ left: `${pin.x}px`, top: `${pin.y}px` }}>
           <i />

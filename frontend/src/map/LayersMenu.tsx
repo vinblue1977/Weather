@@ -3,12 +3,14 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { Switch } from '../components/Switch';
 
 interface Props {
+  wind: boolean;
+  onWind: (on: boolean) => void;
   alerts: boolean;
   onAlerts: (on: boolean) => void;
 }
 
-/** The round Layers button under the zoom buttons, and the small panel it opens: radar is always on, the rest are switches. */
-export function LayersMenu({ alerts, onAlerts }: Props) {
+/** The round Layers button under the zoom buttons, and the small panel it opens: one switch per optional layer (radar is always drawn). */
+export function LayersMenu({ wind, onWind, alerts, onAlerts }: Props) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   // Escape or a tap outside closes the panel.
@@ -37,8 +39,8 @@ export function LayersMenu({ alerts, onAlerts }: Props) {
       {open ? (
         <div class="layerspanel" id="layers-panel" role="group" aria-label="Map layers">
           <div class="lrow">
-            Radar
-            <Switch on label="Radar" disabled onChange={() => undefined} />
+            Wind
+            <Switch on={wind} label="Wind" onChange={onWind} />
           </div>
           <div class="lrow">
             Alerts

@@ -29,3 +29,12 @@ Allow only the tile hosts the Map tab uses, in `img-src` for raster tiles, plus 
 ## Warnings layer (Map, Layers button)
 - Source: the National Weather Service's watches, warnings and advisories map, `https://mapservices.weather.noaa.gov/eventdriven/rest/services/WWA/watch_warn_adv/MapServer/export` (layer 1 "WatchesWarnings"; layer 0 is "CurrentWarnings"). It is drawn as 256 px image tiles over the radar in NWS's own colours, refetched about every 5 minutes, and uses the same host the CSP already allows for radar (`img-src`).
 - Failure: a tile that cannot be loaded keeps the older image, and the legend says warnings may be missing, so an empty map is never read as "no warnings". The Alerts tab remains the place to check.
+
+## Wind layer (Map, Layers button)
+
+- Off by default; nothing is requested until it is switched on.
+- Source: Open-Meteo current 10 m wind speed and direction in mph, a 180-point grid over the lower 48 states in one request (`frontend/src/map/wind.ts`). Open-Meteo counts each location towards its free daily limit.
+- Reused for 30 minutes and not requested while the page is hidden; after a failed refresh the old grid serves for up to 2 hours.
+- Arrows are interpolated (speed and direction separately) to an even screen spacing and point where the wind blows to. They are current wind and do not follow the radar time slider.
+- No arrows outside the grid. No CSP change: `api.open-meteo.com` is already allowed.
+

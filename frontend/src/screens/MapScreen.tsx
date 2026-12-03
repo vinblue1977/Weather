@@ -9,11 +9,14 @@ import { ATTRIBUTION, frameLabel, frameOffsets, frameTime, inRadarCoverage, need
 import { loadTemps, TEMPS_REFRESH_MS, type TempGrid } from '../map/temperature';
 import { LayersMenu } from '../map/LayersMenu';
 import { TileMap, type TileCounts } from '../map/TileMap';
+import { loadWind, WIND_MAX_AGE_MS, type WindGrid } from '../map/wind';
 import '../map/map.css';
 
 const US_CENTER: View = { lat: 39.5, lon: -98.35, zoom: 4 };
 const CITY_ZOOM = 6;
 const PLAY_MS = 700;
+/** How often an open map asks for wind again; the cache decides whether that costs a request. */
+const WIND_CHECK_MS = 5 * 60_000;
 
 function viewFor(c: City | null): View {
   return c ? { lat: c.lat, lon: c.lon, zoom: CITY_ZOOM } : US_CENTER;
@@ -35,6 +38,34 @@ function useTemps(retry: number): TempGrid | null | 'pending' {
   return temps;
 }
 
+/** Wind for the arrows, fetched only while the layer is on: 'pending' until the first answer, null when unavailable. */
+function useWind(on: boolean, retry: number): WindGrid | null | 'pending' {
+  const [wind, setWind] = useState<WindGrid | null | 'pending'>('pending');
+  useEffect(() => {
+    if (!on) {
+      setWind('pending');
+      return;
+    }
+    let alive = true;
+    // A hidden page does not spend requests.
+    const load = () => {
+      if (document.visibilityState !== 'hidden') void loadWind(fetch.bind(globalThis)).then((w) => alive && setWind(w));
+    };
+    load();
+    const id = setInterval(load, WIND_CHECK_MS);
+    // Timers sleep in the background: check again on return, so old wind is not left on screen.
+    document.addEventListener('visibilitychange', load);
+    return () => {
+      alive = false;
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', load);
+    };
+  }, [on, retry]);
+  // Never draw a grid past its age limit, even while its replacement is still on the way.
+  if (!on || (wind && wind !== 'pending' && Date.now() - wind.at >= WIND_MAX_AGE_MS)) return 'pending';
+  return wind;
+}
+
 /** Radar over the selected saved city, with the past hour to scrub or play. */
 export function MapScreen() {
   const { cities } = useCities();
@@ -46,12 +77,15 @@ export function MapScreen() {
   const frames = useMemo(() => offsets.map((o) => frameTime(now, o)), [offsets, now]);
   const [index, setIndex] = useState(offsets.length - 1);
   const [playing, setPlaying] = useState(false);
+  const [showWind, setShowWind] = useState(false);
   const [showAlerts, setShowAlerts] = useState(false);
   const [alertsFailed, setAlertsFailed] = useState(false);
   const [nonce, setNonce] = useState(0);
   const [counts, setCounts] = useState<TileCounts>({ loaded: 0, failed: 0, total: 0 });
   const online = useOnline();
   const temps = useTemps(nonce);
+  const wind = useWind(showWind, nonce);
+  const windGrid = wind === 'pending' ? null : wind;
   // The newest frames move on every 5 minutes: recompute on a timer and when the app comes back to the foreground.
   useEffect(() => {
     const tick = () => setNow((t) => (needsRefresh(t, Date.now()) ? Date.now() : t));
@@ -115,6 +149,7 @@ export function MapScreen() {
           nonce={nonce}
           onCounts={setCounts}
           temps={temps}
+          wind={windGrid}
           alerts={showAlerts}
           alertsStamp={Math.floor(now / REFRESH_MS)}
           onAlertsFailed={setAlertsFailed}
@@ -122,7 +157,7 @@ export function MapScreen() {
         <div class="zoom">
           <button type="button" aria-label="Zoom in" onClick={() => setView((v) => zoomBy(v, 1))}>+</button>
           <button type="button" aria-label="Zoom out" onClick={() => setView((v) => zoomBy(v, -1))}>−</button>
-          <LayersMenu alerts={showAlerts} onAlerts={setShowAlerts} />
+          <LayersMenu wind={showWind} onWind={setShowWind} alerts={showAlerts} onAlerts={setShowAlerts} />
         </div>
         {status !== 'ready' && (
           <div class={`mapstatus ${status === 'error' || status === 'offline' || status === 'uncovered' ? 'bad' : ''}`} role={status === 'loading' ? 'status' : 'alert'}>
@@ -154,6 +189,21 @@ export function MapScreen() {
           <div class="legrow"><b>Rain</b><span class="ramp"><i class="r0" /><i class="r1" /><i class="r2" /><i class="r3" /><i class="r4" /><i class="r5" /></span></div>
           <div class="legrow"><b>Snow</b><span class="ramp"><i class="s0" /><i class="s1" /><i class="s2" /><i class="s3" /><i class="s4" /></span></div>
           <div class="legrow"><b>Mix</b><span class="ramp"><i class="mx" /></span></div>
+          <div class="legrow scale"><b /><span>Very light</span><span>Intense</span></div>
+          {showWind ? (
+            <div class={`legrow${wind === null ? ' bad' : ''}`} role={wind === null ? 'alert' : undefined}>
+              <b>Wind</b>
+              {windGrid ? (
+                <span class="windrow">
+                  <span>Under 10</span>
+                  <span class="ramp"><i class="w0" /><i class="w1" /><i class="w2" /></span>
+                  <span>20+ mph</span>
+                </span>
+              ) : (
+                <span>{wind === null ? 'Wind could not be loaded.' : 'Loading wind…'}</span>
+              )}
+            </div>
+          ) : null}
           {showAlerts ? (
             <div class={`legrow${alertsFailed ? ' bad' : ''}`} role={alertsFailed ? 'alert' : undefined}>
               <b>Alerts</b>
@@ -164,8 +214,12 @@ export function MapScreen() {
               </span>
             </div>
           ) : null}
-          <div class="legrow scale"><b /><span>Very light</span><span>Intense</span></div>
         </div>
+        {showWind && windGrid ? (
+          <p class="legnote">
+            Current wind (not the radar time): Open-Meteo, lower 48 states. Updated {new Date(windGrid.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+          </p>
+        ) : null}
       </div>
       {!city && <p class="hint">Add a city to start the map there. <a href="#/cities/add">Add a city</a></p>}
       <p class="hint">Radar shows how intense the precipitation is. Rain runs from blue to red, snow is white to violet and pink is a wintry mix, guessed from the air temperature, so check your forecast near freezing.</p>
