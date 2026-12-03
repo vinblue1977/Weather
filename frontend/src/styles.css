@@ -4,7 +4,6 @@
   --dot: #5c6572;
   --bg: #000;
   --card: #1c1c1e;
-  --card-2: #2c2c2e;
   --chip: #2c2c2e;
   --well: #121212;
   --scrim: #1c1c1eee;
@@ -123,7 +122,7 @@ svg text { font-family: inherit; }
 .chip.snow { background: var(--tint-snow); }
 
 
-.tip { display: flex; gap: 14px; align-items: center; background: var(--card-2); border-radius: 20px; padding: 14px 16px; margin-top: 12px; font-size: var(--fs-tip); }
+.tip { display: flex; gap: 14px; align-items: center; background: var(--card); border-radius: 24px; padding: 14px 16px; margin-top: 12px; font-size: var(--fs-tip); }
 .tip b { font-weight: 600; font-size: var(--fs-tip-title); display: block; }
 .tip span { font-size: 2.25rem; line-height: 1; flex: none; }
 .tip small { display: block; color: var(--mute); font-size: var(--fs-tip); margin-top: 4px; line-height: 1.4; }
