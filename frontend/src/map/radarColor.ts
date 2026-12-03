@@ -1,7 +1,8 @@
 /**
  * Recolours NOAA radar tiles for the dark map. NOAA's tiles show intensity only (a blue/green/yellow/orange/red ramp,
  * weakest echoes in a dull blue-grey that is hard to see), so each pixel is sorted into a colour band (blue/grey up to red) and
- * redrawn in a palette for what is falling there: green for rain, blue for snow, purple for a wintry mix. Which palette
+ * redrawn in a palette for what is falling there: the classic bright blue-green-yellow-orange-red ramp for rain,
+ * white-to-violet for snow, pink for a wintry mix. Which palette
  * applies comes from the air temperature (see temperature.ts); with no temperatures every echo is drawn as rain.
  * Alpha is never changed. White and black (outlines, top-of-scale returns) are left alone.
  *
@@ -12,23 +13,26 @@ import { CELLS } from './temperature';
 
 type Rgb = readonly [number, number, number];
 
-/** Rain's weak end: bands 0-2 (blue/grey, teal, green). Yellow, orange and red are NOAA's own and stay as they are. */
-export const LIGHT_GREEN: Rgb = [143, 240, 164];
-export const MINT: Rgb = [96, 226, 140];
-export const GREEN: Rgb = [62, 210, 96];
-const RAIN: readonly Rgb[] = [LIGHT_GREEN, MINT, GREEN];
+/** Rain: the classic radar ramp, one colour per band, light (blue) to severe (red). */
+export const BLUE: Rgb = [77, 163, 255];
+export const TEAL: Rgb = [45, 200, 170];
+export const GREEN: Rgb = [52, 199, 89];
+export const YELLOW: Rgb = [255, 214, 10];
+export const ORANGE: Rgb = [255, 149, 0];
+export const RED: Rgb = [255, 59, 48];
+export const RAIN: readonly Rgb[] = [BLUE, TEAL, GREEN, YELLOW, ORANGE, RED];
 
-/** Snow: weakest to most intense. */
+/** Snow: weakest to most intense, white to violet, so it never looks like rain's blue. */
 export const SNOW: readonly Rgb[] = [
-  [165, 236, 255],
-  [79, 195, 255],
-  [61, 139, 255],
-  [91, 92, 240],
-  [138, 79, 232],
+  [236, 240, 255],
+  [208, 202, 255],
+  [178, 163, 255],
+  [150, 122, 250],
+  [128, 90, 240],
 ];
 
-/** Wintry mix: one purple for the weak end; the heavy yellow-to-red echoes keep their own colours so severity still shows. */
-export const MIX: Rgb = [214, 107, 255];
+/** Wintry mix: one pink for the weak end; the heavy yellow-to-red echoes use rain's colours so severity still shows. */
+export const MIX: Rgb = [255, 120, 190];
 
 /** Below this saturation a pixel is grey. NOAA's weakest echoes are mid-grey. */
 const GREY_SATURATION = 0.12;
@@ -76,7 +80,7 @@ export function recolor(px: Uint8ClampedArray, width = 256, phases: Uint8Array |
     }
     let to: Rgb | null;
     if (phase === 2) to = SNOW[SNOW_SHADE[l] ?? 0] ?? null;
-    else if (phase === 1) to = l <= 2 ? MIX : null; // heavy echoes keep NOAA's own yellow-to-red
+    else if (phase === 1) to = l <= 2 ? MIX : (RAIN[l] ?? null); // heavy echoes keep rain's yellow-to-red
     else to = RAIN[l] ?? null;
     if (to) {
       px[i] = to[0];

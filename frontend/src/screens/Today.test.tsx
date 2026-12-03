@@ -114,7 +114,7 @@ describe('Today', () => {
     expect(box.querySelector('a[href="#/cities/add"]')).not.toBeNull();
   });
 
-  it('renders forecast, alert banner, metric tabs, and expandable 10-day rows', async () => {
+  it('renders forecast, alert banner, stat strip, hourly row, and expandable 10-day rows', async () => {
     data.cityStore.add({ name: 'Raleigh', state: 'NC', lat: 35.33, lon: -78.33 });
     vi.spyOn(data, 'loadForecast').mockResolvedValue(makeForecast(64));
     vi.spyOn(data, 'loadAlerts').mockResolvedValue([severeAlert]);
@@ -128,13 +128,10 @@ describe('Today', () => {
     expect(box.querySelector('.now .t')?.textContent).toContain('64°F');
     expect(box.querySelector('.banner')?.textContent).toContain('Tornado Warning');
 
-    // Switching chart metric tabs updates aria-selected.
-    const precipTab = [...box.querySelectorAll('[role="tab"]')].find((b) => b.textContent === 'Precipitation') as HTMLButtonElement | undefined;
-    expect(precipTab).toBeDefined();
-    act(() => {
-      precipTab?.click();
-    });
-    expect(precipTab?.getAttribute('aria-selected')).toBe('true');
+    // Rain, wind and humidity share one strip, and the next hours sit in one row.
+    expect(box.querySelector('.stats')?.textContent).toMatch(/25%.*Rain next 24 h.*\d+(\.\d+)? in.*10 mph.*Wind S.*Gusts 18 mph.*60%.*Humidity.*Dew point 42°/);
+    expect(box.querySelectorAll('.hours .hr')).toHaveLength(12);
+    expect(box.querySelector('[role="tab"]')).toBeNull();
 
     // Expanding a forecast day opens its region and collapsing closes it.
     const dayBtn = box.querySelector('.fc button[aria-expanded]') as HTMLButtonElement | null;

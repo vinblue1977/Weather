@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { GREEN, LIGHT_GREEN, MINT, MIX, recolor, SNOW } from './radarColor';
+import { BLUE, GREEN, MIX, ORANGE, RAIN, recolor, RED, SNOW, TEAL, YELLOW } from './radarColor';
 import { CELLS } from './temperature';
 
 const sn = (i: number): number[] => [...(SNOW[i] ?? [])];
@@ -12,20 +12,20 @@ function run(rgba: number[]): number[] {
 }
 
 describe('recolor', () => {
-  it('turns the weak blue and grey end of the NOAA ramp into light green, keeping alpha', () => {
-    expect(run([0x63, 0x76, 0xa8, 255])).toEqual([...LIGHT_GREEN, 255]); // blue
-    expect(run([0xa8, 0xae, 0xb4, 200])).toEqual([...LIGHT_GREEN, 200]); // grey
-  });
-
-  it('brightens teal to mint and green to bright green', () => {
-    expect(run([20, 150, 130, 255])).toEqual([...MINT, 255]);
+  it('draws rain on the classic ramp: blue, teal, green, yellow, orange, red, keeping alpha', () => {
+    expect(run([0x63, 0x76, 0xa8, 255])).toEqual([...BLUE, 255]); // blue
+    expect(run([0xa8, 0xae, 0xb4, 200])).toEqual([...BLUE, 200]); // grey
+    expect(run([20, 150, 130, 255])).toEqual([...TEAL, 255]);
     expect(run([30, 160, 40, 255])).toEqual([...GREEN, 255]);
+    expect(run([255, 255, 0, 255])).toEqual([...YELLOW, 255]);
+    expect(run([255, 140, 0, 255])).toEqual([...ORANGE, 255]);
+    expect(run([220, 20, 20, 255])).toEqual([...RED, 255]);
+    expect(run([200, 0, 200, 255])).toEqual([...RED, 255]); // magenta, top of NOAA's scale
+    expect(RAIN).toHaveLength(6);
   });
 
-  it('leaves yellow, orange, red, magenta and transparent pixels alone', () => {
-    for (const px of [[255, 255, 0, 255], [255, 140, 0, 255], [220, 20, 20, 255], [200, 0, 200, 255], [10, 120, 200, 0]]) {
-      expect(run(px)).toEqual(px);
-    }
+  it('leaves transparent pixels alone', () => {
+    expect(run([10, 120, 200, 0])).toEqual([10, 120, 200, 0]);
   });
 
   it('leaves white and black alone, so outlines and top-of-scale pixels keep their look', () => {
@@ -35,7 +35,7 @@ describe('recolor', () => {
   });
 
   it('handles many pixels', () => {
-    expect(run([0x63, 0x76, 0xa8, 255, 255, 0, 0, 255])).toEqual([...LIGHT_GREEN, 255, 255, 0, 0, 255]);
+    expect(run([0x63, 0x76, 0xa8, 255, 255, 0, 0, 255])).toEqual([...BLUE, 255, ...RED, 255]);
   });
 
   const all = (phase: number) => new Uint8Array(CELLS * CELLS).fill(phase);
@@ -45,7 +45,7 @@ describe('recolor', () => {
     return [...px];
   };
 
-  it('draws snow in blues that climb with intensity, and keeps alpha', () => {
+  it('draws snow in white-to-violet shades that climb with intensity, and keeps alpha', () => {
     expect(runIn([0x63, 0x76, 0xa8, 255], 2)).toEqual([...sn(0), 255]); // blue
     expect(runIn([20, 150, 130, 200], 2)).toEqual([...sn(1), 200]); // teal
     expect(runIn([30, 160, 40, 255], 2)).toEqual([...sn(1), 255]); // green
@@ -55,9 +55,9 @@ describe('recolor', () => {
     expect(runIn([200, 0, 200, 255], 2)).toEqual([...sn(4), 255]); // magenta
   });
 
-  it('draws the weak end of a wintry mix in one purple, keeps heavy echoes as they are, and leaves outlines and transparent pixels alone', () => {
-    expect(runIn([255, 140, 0, 255], 1)).toEqual([255, 140, 0, 255]);
-    expect(runIn([220, 20, 20, 255], 1)).toEqual([220, 20, 20, 255]);
+  it('draws the weak end of a wintry mix in one pink, gives heavy echoes the yellow-to-red of the rain ramp, and leaves outlines and transparent pixels alone', () => {
+    expect(runIn([255, 140, 0, 255], 1)).toEqual([...ORANGE, 255]);
+    expect(runIn([220, 20, 20, 255], 1)).toEqual([...RED, 255]);
     expect(runIn([30, 160, 40, 255], 1)).toEqual([...MIX, 255]);
     expect(runIn([0x63, 0x76, 0xa8, 255], 1)).toEqual([...MIX, 255]);
     expect(runIn([255, 255, 255, 255], 2)).toEqual([255, 255, 255, 255]);
@@ -69,6 +69,6 @@ describe('recolor', () => {
     for (let cy = 0; cy < CELLS; cy++) for (let cx = CELLS / 2; cx < CELLS; cx++) phases[cy * CELLS + cx] = 2; // ... but snow on the right half
     const px = new Uint8ClampedArray([0x63, 0x76, 0xa8, 255, 0x63, 0x76, 0xa8, 255]);
     recolor(px, 2, phases);
-    expect([...px]).toEqual([...LIGHT_GREEN, 255, ...sn(0), 255]);
+    expect([...px]).toEqual([...BLUE, 255, ...sn(0), 255]);
   });
 });

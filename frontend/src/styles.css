@@ -14,7 +14,6 @@
   --line: #38383a;
   --ink-2: #d1d1d6;
   /* Subtle accents that fade into the neutral card. */
-  --tint-wind: #1d2b2a;
   --tint-rain: #1d2638;
   --tint-snow: #272a33;
   --tint-clear: #2d281c;
@@ -121,15 +120,6 @@ svg text { font-family: inherit; }
 .chip.rain { background: #243a63; color: #cfe0ff; }
 .chip.snow { background: var(--tint-snow); }
 
-.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
-.g { background: var(--card); border-radius: 24px; padding: 14px 16px; }
-.g.wind { background: linear-gradient(160deg, var(--tint-wind), var(--card) 70%); }
-.g.rain { background: linear-gradient(160deg, var(--tint-rain), var(--card) 70%); }
-.g.snow { background: linear-gradient(160deg, var(--tint-snow), var(--card) 70%); }
-.g .l { font-size: 0.9375rem; color: var(--mute); }
-.g .n { font-size: 1.875rem; margin: 6px 0 2px; }
-.g .n small { font-size: 1rem; color: var(--mute); }
-.g .w { text-wrap: balance; font-size: 0.9062rem; color: var(--mute); }
 
 .tip { display: flex; gap: 14px; align-items: center; background: var(--card-2); border-radius: 20px; padding: 14px 16px; margin-top: 12px; font-size: var(--fs-tip); }
 .tip b { font-weight: 600; font-size: var(--fs-tip-title); display: block; }
@@ -158,7 +148,7 @@ svg text { font-family: inherit; }
 .sv { font-size: var(--fs-fc-row); font-weight: 500; }
 .d .p { font-size: var(--fs-fc-small); color: var(--rain); text-align: right; }
 .r { height: 5px; border-radius: 3px; background: var(--line); position: relative; }
-.r i { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: linear-gradient(90deg, #6ea0ff, #f6a56f); }
+.r i { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: linear-gradient(90deg, #3b82f6, #2dd4bf, #fbbf24, #fb923c); }
 .d .tt { text-align: right; color: var(--mute); font-size: var(--fs-fc-row); white-space: nowrap; }
 .d .tt b { color: var(--ink); font-weight: 500; }
 
@@ -248,3 +238,19 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--blue); outline-
 /* Offline: calm and neutral (grey, not amber or red), so it never reads as a weather warning. */
 .offline { display: flex; gap: 10px; align-items: flex-start; margin-top: 14px; padding: 12px 16px; border-radius: 20px; background: var(--card); border: 1px solid var(--line); color: var(--ink-2); font-size: 0.9688rem; line-height: 1.45; }
 .offline .dot { flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--mute); }
+
+/* Stat strip and hourly row on Today */
+.stats { display: flex; margin-top: 14px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.stat { flex: 1; min-width: 0; padding: 14px 4px; text-align: center; }
+.stat + .stat { border-left: 1px solid var(--line); }
+.stat .stat-v { font-size: 1.5rem; font-weight: 500; }
+.stat .stat-v small { font-size: .9375rem; color: var(--mute); font-weight: 400; }
+.stat .sl { font-size: .9375rem; color: var(--mute); margin-top: 2px; }
+.stat .sn { font-size: .875rem; color: var(--mute); margin-top: 2px; }
+.hours { display: flex; gap: 16px; overflow-x: auto; list-style: none; padding: 0 0 4px; margin: 0; }
+.hr { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: none; min-width: 2.75rem; font-size: 1.0625rem; }
+.hr .ht { font-size: .9375rem; color: var(--mute); white-space: nowrap; }
+.hr b { font-weight: 500; }
+.hbar { display: flex; align-items: flex-end; width: 5px; height: 28px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.hbar i { display: block; width: 100%; background: var(--rain); }
+.hr .hp { font-size: .875rem; color: var(--rain); min-height: 1.1em; }
