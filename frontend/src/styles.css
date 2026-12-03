@@ -10,14 +10,13 @@
   --blue: #8ab4f8;
   --active: #304a76;
   --rain: #6ea0ff;
+  --rain-on: #4da3ff;
+  --amber: #ffb020;
+  --red: #ff4d4f;
   --line: #38383a;
   --ink-2: #d1d1d6;
   /* Subtle accents that fade into the neutral card. */
-  --tint-rain: #1d2638;
   --tint-snow: #272a33;
-  --tint-clear: #2d281c;
-  --tint-cloud: #232626;
-  --tint-storm: #2d2227;
   color-scheme: dark;
   /* Type: sizes are in rem so the system text size applies (1rem = 14px by default, see html below). The 10-day forecast keeps
      its earlier size (old rem x 16/14); everything else, the tonight's tip card included, follows the smaller root. */
@@ -161,12 +160,7 @@ svg text { font-family: inherit; }
 .loc { display: flex; gap: 12px; align-items: center; color: var(--blue); padding: 14px 4px; font-size: 0.9375rem; font-weight: 500; }
 .sh { font-size: 0.875rem; letter-spacing: .8px; text-transform: uppercase; color: var(--mute); margin: 20px 6px 4px; font-weight: 500; }
 
-.row { display: flex; align-items: center; gap: 8px; background: var(--card); border-radius: 22px; padding: 14px 16px; margin-top: 10px; }
-.row.k-rain { background: linear-gradient(110deg, var(--tint-rain), var(--card) 65%); }
-.row.k-snow { background: linear-gradient(110deg, var(--tint-snow), var(--card) 65%); }
-.row.k-clear { background: linear-gradient(110deg, var(--tint-clear), var(--card) 65%); }
-.row.k-cloud, .row.k-fog { background: linear-gradient(110deg, var(--tint-cloud), var(--card) 65%); }
-.row.k-storm { background: linear-gradient(110deg, var(--tint-storm), var(--card) 65%); }
+.row { display: flex; align-items: center; gap: 8px; background: var(--card); border-radius: 24px; padding: 14px 16px; margin-top: 10px; }
 .row.res { background: var(--card); }
 .rowmain { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; text-align: left; }
 .who { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; container-type: inline-size; }
@@ -176,6 +170,11 @@ svg text { font-family: inherit; }
 /* Normally one line: the condition shrinks with an ellipsis and H and L stay whole. At large text the row is too narrow for that, so the items wrap whole onto a second line instead. */
 @container (max-width: calc(8rem * 16 / 14)) { .ds .facts { flex-wrap: wrap; overflow: visible; } .ds .fact-label { max-width: 100%; } .ds .fact::after { display: none; } }
 .ic { font-size: 1.75rem; }
+.row .r { margin-top: 8px; max-width: 8rem; }
+.row .al { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.row .al span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .al i { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); flex: none; }
+.row .al.urgent i { background: var(--red); }
 .big { font-size: 2.125rem; font-weight: 300; letter-spacing: -1px; margin-left: auto; }
 .row.editing { flex-wrap: wrap; }
 .row.editing .rowmain { order: -1; flex: 1 1 100%; }
@@ -201,11 +200,12 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--blue); outline-
 .banner .go { font-size: calc(0.9375rem * 16 / 14); white-space: nowrap; }
 
 .acard { background: var(--card); border-radius: 24px; padding: 16px; margin-top: 12px; }
-.acard.hot { background: #3a1f1f; border: 1px solid #6d3430; }
-.acard h3 { font-size: calc(1.125rem * 16 / 14); font-weight: 600; color: #ffb4ab; display: flex; gap: 10px; align-items: center; }
-.acard.warm h3 { color: #ffd180; }
-.acard .when { font-size: calc(0.9375rem * 16 / 14); color: #e6b8b3; margin-top: 4px; }
-.acard.warm .when { color: #e8d3a8; }
+.acard.hot { border-left: 3px solid var(--red); }
+.acard.warm { border-left: 3px solid var(--amber); }
+.acard h3 { font-size: calc(1.125rem * 16 / 14); font-weight: 600; color: var(--red); display: flex; gap: 10px; align-items: center; }
+.acard h3 svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.acard.warm h3 { color: var(--amber); }
+.acard .when { font-size: calc(0.9375rem * 16 / 14); color: var(--mute); margin-top: 4px; }
 .acard p { font-size: calc(1rem * 16 / 14); line-height: 1.5; color: #d3d8e0; margin-top: 8px; }
 .acard details { margin-top: 8px; font-size: calc(0.9375rem * 16 / 14); color: var(--blue); }
 .acard summary { cursor: pointer; }
@@ -227,7 +227,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--blue); outline-
 
 .sw { margin-left: auto; width: 48px; height: 28px; border-radius: 99px; background: #48484a; position: relative; flex: none; }
 .sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--mute); transition: left .15s; }
-.sw.on { background: #4c7be0; }
+.sw.on { background: var(--rain-on); }
 .sw.on::after { left: 23px; background: #fff; }
 .sw:disabled { opacity: .5; }
 .seg { display: flex; background: var(--well); border-radius: 99px; padding: 4px; margin: 6px 0 4px; }

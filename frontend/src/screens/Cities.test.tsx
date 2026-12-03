@@ -4,6 +4,7 @@ import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as data from '../data';
+import type { WeatherAlert } from '../weather/alerts';
 import type { Forecast } from '../weather/types';
 import { Cities } from './Cities';
 
@@ -124,6 +125,32 @@ describe('Cities', () => {
     });
     expect(data.cityStore.selected()?.name).toBe('Austin');
     expect(window.location.hash).toBe('#/');
+  });
+
+  it('shows an active alert instead of the facts, with the warning in red, and a range bar on every loaded row', async () => {
+    data.cityStore.add({ name: 'Raleigh', state: 'NC', lat: 35.11, lon: -78.11 });
+    vi.spyOn(data, 'loadForecast').mockResolvedValue(makeForecast(68));
+    const alert: WeatherAlert = { id: 'a1', event: 'Tornado Warning', severity: 'Extreme', urgency: 'Immediate', headline: '', description: '', instruction: '', area: 'Wake County', ends: Date.now() + 3600_000 };
+    vi.spyOn(data, 'loadAlerts').mockResolvedValue([alert]);
+    mount(<Cities />);
+    await flush();
+    await flush();
+
+    expect(box.querySelector('.row .ds .al.urgent')?.textContent).toContain('Tornado Warning');
+    expect(box.querySelectorAll('.row .r i')).toHaveLength(1);
+  });
+
+  it('does not show an alert that has already ended', async () => {
+    data.cityStore.add({ name: 'Raleigh', state: 'NC', lat: 35.11, lon: -78.11 });
+    vi.spyOn(data, 'loadForecast').mockResolvedValue(makeForecast(68));
+    const ended: WeatherAlert = { id: 'a2', event: 'Flood Watch', severity: 'Moderate', urgency: 'Expected', headline: '', description: '', instruction: '', area: '', ends: Date.now() - 600_000 };
+    vi.spyOn(data, 'loadAlerts').mockResolvedValue([ended]);
+    mount(<Cities />);
+    await flush();
+    await flush();
+
+    expect(box.querySelector('.row .al')).toBeNull();
+    expect(box.querySelector('.row .ds')?.textContent).toContain('H');
   });
 
   it('reorders and removes cities in Edit mode and exits edit mode when empty', async () => {
