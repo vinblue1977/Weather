@@ -4,7 +4,7 @@ import { Header } from '../components/Header';
 import { Loading, RetryCard } from '../components/Status';
 import { Facts } from '../components/Facts';
 import { ForecastDay } from '../components/ForecastDay';
-import { TempChart, type Metric } from '../components/TempChart';
+import { HourStrip } from '../components/HourStrip';
 import { OfflineNotice } from '../components/OfflineNotice';
 import { useActiveAlerts, useCities, useForecasts, useOnline } from '../hooks';
 import { alertsOfflineText, offlineText } from '../offlineCache';
@@ -13,12 +13,6 @@ import { chips, headline, tiles, summaryFacts, tonightTip, tempRange } from '../
 import type { Forecast } from '../weather/types';
 import { cityStore } from '../data';
 import { useMemo, useState } from 'preact/hooks';
-
-const TABS: { id: Metric; label: string }[] = [
-  { id: 'temp', label: 'Temperature' },
-  { id: 'pop', label: 'Precipitation' },
-  { id: 'wind', label: 'Wind' },
-];
 
 function updated(ms: number): string {
   return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -54,7 +48,6 @@ function CityToday({ city }: { city: City }) {
   const alerts = useActiveAlerts(useMemo(() => [city], [city.id]));
   const f = data[city.id];
   const online = useOnline();
-  const [metric, setMetric] = useState<Metric>('temp');
   return (
     <>
       <Header left={<Menu />} title={city.name} sub={f ? `Updated ${updated(f.fetchedAt)}${f.source === 'nws' ? ' · From NWS' : ''}${stale[city.id] ? " · Couldn't refresh" : ''}` : undefined} right={<Plus />} />
@@ -64,12 +57,12 @@ function CityToday({ city }: { city: City }) {
         <OfflineNotice text={alertsOfflineText(online, alerts.checkedAt, Date.now())} />
       ) : null}
       <AlertBanner alerts={alerts.byCity[city.id]} />
-      {f ? <Body key={city.id} f={f} metric={metric} setMetric={setMetric} /> : failed[city.id] ? <RetryCard onRetry={retry} online={online} /> : <Loading what="forecast" />}
+      {f ? <Body key={city.id} f={f} /> : failed[city.id] ? <RetryCard onRetry={retry} online={online} /> : <Loading what="forecast" />}
     </>
   );
 }
 
-function Body({ f, metric, setMetric }: { f: Forecast; metric: Metric; setMetric: (m: Metric) => void }) {
+function Body({ f }: { f: Forecast }) {
   const cond = describeCode(f.current.code, f.current.isDay);
   const [openDay, setOpenDay] = useState<string | null>(null);
   const today = f.days[0];
@@ -90,25 +83,39 @@ function Body({ f, metric, setMetric }: { f: Forecast; metric: Metric; setMetric
         <Facts facts={summaryFacts(cond.label, f.current.feels, today)} />
       </section>
 
-      <section class="card">
-        <div class="seg-tabs" role="tablist">
-          {TABS.map((x) => (
-            <button type="button" role="tab" aria-selected={metric === x.id} class={metric === x.id ? 'on' : ''} onClick={() => setMetric(x.id)}>{x.label}</button>
-          ))}
+      <section class="stats" aria-label="Rain, wind and humidity">
+        <div class="stat">
+          <div class="stat-v">{t.rainChance ?? '–'}<small>%</small></div>
+          <div class="sl">Rain next 24 h</div>
+          {t.rainIn === null ? null : <div class="sn">{t.rainIn} in</div>}
         </div>
-        <TempChart hours={f.hours} metric={metric} />
+        <div class="stat">
+          <div class="stat-v">{t.windNow ?? '–'}<small> mph</small></div>
+          <div class="sl">{t.windDir ? `Wind ${t.windDir}` : 'Wind'}</div>
+          {t.gust === null ? null : <div class="sn">Gusts {t.gust} mph</div>}
+        </div>
+        <div class="stat">
+          <div class="stat-v">{t.humidity ?? '–'}<small>%</small></div>
+          <div class="sl">Humidity</div>
+          {t.dew === null ? null : <div class="sn">Dew point {t.dew}°</div>}
+        </div>
+        {t.snowIn !== null && t.snowIn > 0 ? (
+          <div class="stat">
+            <div class="stat-v">{t.snowIn}<small> in</small></div>
+            <div class="sl">Snow</div>
+            <div class="sn">{t.snowWhen}</div>
+          </div>
+        ) : null}
+      </section>
+
+      <section class="card">
+        <h2>Next hours</h2>
+        <HourStrip hours={f.hours} />
         <div class="chips">
           {chips(f.hours).map((c) => (
             <div class={`chip ${c.kind}`}>● {c.text}</div>
           ))}
         </div>
-      </section>
-
-      <section class="grid">
-        <div class="g wind"><div class="l">💨 Wind</div><div class="n">{t.windNow ?? '–'}<small> mph</small></div><div class="w">{[t.windDir, t.gust === null ? '' : `gusts ${t.gust} mph`].filter(Boolean).join(' · ') || 'No wind data'}</div></div>
-        <div class="g rain"><div class="l">🌧️ Rain</div><div class="n">{t.rainIn ?? '–'}<small> in</small></div><div class="w">{t.rainChance === null ? 'Chance unknown' : `${t.rainChance}% chance next 24 h`}</div></div>
-        <div class="g snow"><div class="l">❄️ Snow</div><div class="n">{t.snowIn ?? '–'}<small> in</small></div><div class="w">{t.snowWhen}</div></div>
-        <div class="g"><div class="l">💧 Humidity</div><div class="n">{t.humidity ?? '–'}<small> %</small></div><div class="w">{t.dew === null ? 'Dew point unknown' : `Dew point ${t.dew}°`}</div></div>
       </section>
 
       <section class="tip"><span aria-hidden="true">{tip.emoji}</span><div><b>{tip.title}</b><small>{tip.text}</small></div></section>

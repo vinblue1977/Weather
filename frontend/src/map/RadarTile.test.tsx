@@ -3,7 +3,7 @@ import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { LIGHT_GREEN, SNOW } from './radarColor';
+import { BLUE, SNOW } from './radarColor';
 import { RadarTile } from './RadarTile';
 import { COLS, ROWS, type TempGrid } from './temperature';
 
@@ -61,7 +61,7 @@ describe('RadarTile', () => {
 
     await loaded(img);
     expect(onOk).toHaveBeenCalledTimes(1);
-    expect([...data]).toEqual([...LIGHT_GREEN, 255]);
+    expect([...data]).toEqual([...BLUE, 255]);
     expect(putImageData).toHaveBeenCalled();
     expect(img.getAttribute('src')).toBe('blob:recoloured');
 
@@ -136,7 +136,7 @@ describe('RadarTile', () => {
     const img = mount('pending');
     await loaded(img);
     expect(onOk).toHaveBeenCalledTimes(1);
-    expect([...data.slice(0, 4)]).toEqual([...LIGHT_GREEN, 255]);
+    expect([...data.slice(0, 4)]).toEqual([...BLUE, 255]);
     expect(img.getAttribute('src')).toBe('blob:recoloured');
 
     mount(cold());
@@ -166,6 +166,6 @@ describe('RadarTile', () => {
     fakeCanvas(() => ({ data }));
     const img = mount(null);
     await loaded(img);
-    expect([...data]).toEqual([...LIGHT_GREEN, 255]);
+    expect([...data]).toEqual([...BLUE, 255]);
   });
 });

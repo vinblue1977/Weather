@@ -204,7 +204,7 @@ export function MapScreen() {
         </div>
       </div>
       {!city && <p class="hint">Add a city to start the map there. <a href="#/cities/add">Add a city</a></p>}
-      <p class="hint">Radar shows how intense the precipitation is. Green is rain, blue is snow and purple is a wintry mix, guessed from the air temperature, so check your forecast near freezing.</p>
+      <p class="hint">Radar shows how intense the precipitation is. Rain runs from blue to red, snow is white to violet and pink is a wintry mix, guessed from the air temperature, so check your forecast near freezing.</p>
       <p class="hint attr">{ATTRIBUTION}</p>
     </>
   );

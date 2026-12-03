@@ -77,7 +77,7 @@ describe('MapScreen', () => {
     const rows = [...box.querySelectorAll('[aria-label="Radar colours"] .legrow:not(.scale) b')].map((b) => b.textContent);
     expect(rows).toEqual(['Rain', 'Snow', 'Mix']);
     expect(box.textContent).toContain('Very light');
-    expect(box.textContent).toContain('Green is rain, blue is snow and purple is a wintry mix');
+    expect(box.textContent).toContain('Rain runs from blue to red, snow is white to violet and pink is a wintry mix');
   });
 
   it('switches saved cities, zooms, plays radar frames, and handles radar status transitions', () => {
