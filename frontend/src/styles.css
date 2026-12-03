@@ -255,3 +255,12 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--blue); outline-
 .hbar { display: flex; align-items: flex-end; width: 5px; height: 28px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .hbar i { display: block; width: 100%; background: var(--rain); }
 .hr .hp { font-size: .9286rem; color: var(--rain); min-height: 1.1em; }
+
+/* Collapsible cards (Alerts tab) */
+.coll { padding: 0 16px; }
+.collhead { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; padding: 14px 0; text-align: left; }
+.collt { font-size: 1.0625rem; font-weight: 500; }
+.colls { margin-left: auto; font-size: .9375rem; color: var(--mute); text-align: right; }
+.collbody { padding-bottom: 8px; border-top: 1px solid var(--line); }
+.coll.dim .collt, .coll.dim .colls { opacity: .55; }
+.collhead:disabled { cursor: default; }

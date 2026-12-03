@@ -23,7 +23,8 @@ describe('screenFor', () => {
     expect(screenFor('#/cities')).toBe('cities');
     expect(screenFor('#/cities/')).toBe('cities');
     expect(screenFor('#/cities/add')).toBe('add');
-    expect(screenFor('#/settings')).toBe('settings');
+    expect(screenFor('#/settings')).toBe('alerts');
+    expect(activeTab('#/settings')).toBe('#/alerts');
     // A tapped push notification opens `/#alerts`.
     expect(screenFor('#alerts')).toBe('alerts');
     expect(activeTab('#alerts')).toBe('#/alerts');

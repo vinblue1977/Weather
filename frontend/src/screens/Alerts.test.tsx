@@ -3,7 +3,9 @@ import { render, type ComponentChildren } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ApiError, type Api, type Settings as ServerSettings } from '../api';
 import * as data from '../data';
+import * as runtime from '../runtime';
 import * as alertToggle from '../useAlertToggle';
 import type { WeatherAlert } from '../weather/alerts';
 import { Alerts } from './Alerts';
@@ -26,6 +28,33 @@ async function flush() {
     await Promise.resolve();
     await Promise.resolve();
   });
+}
+
+function makeFakeApi(overrides: Partial<Api> = {}): Api {
+  const defaultSettings: ServerSettings = { minSeverity: 'Severe', allClear: true, notifications: true };
+  return {
+    register: vi.fn(async () => defaultSettings),
+    forget: vi.fn(async () => null),
+    getSettings: vi.fn(async () => defaultSettings),
+    putSettings: vi.fn(async (patch) => ({ ...defaultSettings, ...patch })),
+    putSubscription: vi.fn(async () => null),
+    deleteSubscription: vi.fn(async () => null),
+    test: vi.fn(async () => null),
+    listCities: vi.fn(async () => []),
+    addCity: vi.fn(async (c) => ({ id: '1', ...c })),
+    setCityAlerts: vi.fn(async () => null),
+    removeCity: vi.fn(async () => null),
+    ...overrides,
+  };
+}
+
+/** Opens a collapsed card by its title. */
+function openSection(title: string): HTMLButtonElement {
+  const head = [...box.querySelectorAll('button.collhead')].find((b) => b.textContent?.startsWith(title)) as HTMLButtonElement;
+  act(() => {
+    head.click();
+  });
+  return head;
 }
 
 function mockToggle(overrides: Partial<ReturnType<typeof alertToggle.useAlertToggle>> = {}) {
@@ -148,5 +177,140 @@ describe('Alerts', () => {
 
     expect(alertSpy).toHaveBeenCalledTimes(2);
     expect(box.textContent).toContain('No active alerts');
+  });
+
+  describe('settings (moved here from the old Settings screen)', () => {
+    it('keeps Alert settings and Alerts by city closed at first, with a summary on each, and opens them on tap', async () => {
+      data.cityStore.add({ name: 'Raleigh', state: 'NC', lat: 35.55, lon: -78.55 });
+      data.cityStore.add({ name: 'Austin', state: 'TX', lat: 30.11, lon: -97.11 });
+      const first = data.cityStore.get().cities[0];
+      if (first) data.cityStore.setAlerts(first.id, false);
+      vi.spyOn(runtime, 'getApi').mockReturnValue(makeFakeApi());
+      mockToggle({ on: true });
+      mount(<Alerts />);
+      await flush();
+
+      const heads = [...box.querySelectorAll('button.collhead')];
+      expect(heads.map((h) => h.textContent)).toEqual(['Alert settingsOn · Severe+›', 'Alerts by city1 of 2 on›']);
+      expect(heads.every((h) => h.getAttribute('aria-expanded') === 'false')).toBe(true);
+      expect(box.querySelector('[aria-label="All-clear messages"]')).toBeNull();
+
+      const head = openSection('Alert settings');
+      expect(head.getAttribute('aria-expanded')).toBe('true');
+      expect(box.querySelector('[aria-label="All-clear messages"]')).not.toBeNull();
+      act(() => {
+        head.click();
+      });
+      expect(box.querySelector('[aria-label="All-clear messages"]')).toBeNull();
+      expect(box.textContent).toContain('Weather data: Open-Meteo, NWS backup.');
+    });
+
+    it('turns alerts off from Alert settings and switches a city, while alerts are off the cities card is dim with a note and Alert settings cannot open', () => {
+      data.cityStore.add({ name: 'Raleigh', state: 'NC', lat: 35.55, lon: -78.55 });
+      const enable = vi.fn(async () => {});
+      mockToggle({ on: false, enable });
+      mount(<Alerts />);
+
+      const settingsHead = [...box.querySelectorAll('button.collhead')][0] as HTMLButtonElement;
+      expect(settingsHead.disabled).toBe(true);
+      expect(settingsHead.textContent).toContain('Off');
+      openSection('Alerts by city');
+      expect(box.textContent).toContain('These apply once alerts are on.');
+      const citySwitch = box.querySelector('button[role="switch"][aria-label="Alerts for Raleigh, NC"]') as HTMLButtonElement;
+      expect(citySwitch.getAttribute('aria-checked')).toBe('true');
+      act(() => {
+        citySwitch.click();
+      });
+      expect(data.cityStore.get().cities[0]?.alerts).toBe(false);
+    });
+
+    it('loads and updates server notification settings and handles test notifications', async () => {
+      const api = makeFakeApi({
+        test: vi
+          .fn()
+          .mockResolvedValueOnce(undefined)
+          .mockRejectedValueOnce(new ApiError(429, 'Too many requests')),
+      });
+      vi.spyOn(runtime, 'getApi').mockReturnValue(api);
+      mockToggle({ on: true });
+      mount(<Alerts />);
+      await flush();
+      openSection('Alert settings');
+
+      expect(api.getSettings).toHaveBeenCalledTimes(1);
+      const extremeBtn = [...box.querySelectorAll('[role="radiogroup"] button')].find((b) => b.textContent === 'Extreme') as HTMLButtonElement | undefined;
+      expect(extremeBtn).toBeDefined();
+      act(() => {
+        extremeBtn?.click();
+      });
+      await flush();
+      expect(api.putSettings).toHaveBeenCalledWith({ minSeverity: 'Extreme' });
+
+      const allClear = box.querySelector('button[role="switch"][aria-label="All-clear messages"]') as HTMLButtonElement | null;
+      act(() => {
+        allClear?.click();
+      });
+      await flush();
+      expect(api.putSettings).toHaveBeenCalledWith({ allClear: false });
+
+      const sendBtn = [...box.querySelectorAll('button')].find((b) => b.textContent === 'Send') as HTMLButtonElement | undefined;
+      act(() => {
+        sendBtn?.click();
+      });
+      await flush();
+      expect(box.textContent).toContain('Sent. It should arrive in a few seconds.');
+      act(() => {
+        sendBtn?.click();
+      });
+      await flush();
+      expect(box.textContent).toContain('Wait a minute before sending another test.');
+    });
+
+    it('shows the offline notice and disables the alert controls when offline', async () => {
+      Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+      vi.spyOn(runtime, 'getApi').mockReturnValue(makeFakeApi());
+      const disable = vi.fn(async () => {});
+      mockToggle({ on: true, disable });
+      mount(<Alerts />);
+      await flush();
+      openSection('Alert settings');
+
+      expect(box.textContent).toContain('Offline. Alert settings need a connection');
+      const mainSwitch = box.querySelector('button[role="switch"][aria-label="Severe weather alerts"]') as HTMLButtonElement | null;
+      const sendBtn = [...box.querySelectorAll('button')].find((b) => b.textContent === 'Send') as HTMLButtonElement | undefined;
+      expect(mainSwitch?.disabled).toBe(true);
+      expect(sendBtn?.disabled).toBe(true);
+    });
+
+    it('shows the offline notice outside the closed card, and "On" alone until the saved level has loaded', () => {
+      Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+      vi.spyOn(runtime, 'getApi').mockReturnValue(makeFakeApi({ getSettings: vi.fn(() => new Promise<ServerSettings>(() => {})) }));
+      mockToggle({ on: true });
+      mount(<Alerts />);
+
+      expect(box.textContent).toContain('Offline. Alert settings need a connection');
+      expect([...box.querySelectorAll('button.collhead')][0]?.textContent).toBe('Alert settingsOn›');
+    });
+
+    it('closes Alert settings when alerts go off, so it does not reopen by itself', () => {
+      vi.spyOn(runtime, 'getApi').mockReturnValue(makeFakeApi());
+      const spy = mockToggle({ on: true });
+      mount(<Alerts />);
+      openSection('Alert settings');
+      expect(box.querySelector('[aria-label="All-clear messages"]')).not.toBeNull();
+
+      spy.mockReturnValue({ on: false, busy: false, error: '', availability: 'ready', enable: vi.fn(async () => {}), disable: vi.fn(async () => {}) });
+      mount(<Alerts />);
+      expect(box.querySelector('[aria-label="All-clear messages"]')).toBeNull();
+      spy.mockReturnValue({ on: true, busy: false, error: '', availability: 'ready', enable: vi.fn(async () => {}), disable: vi.fn(async () => {}) });
+      mount(<Alerts />);
+      expect(box.querySelector('[aria-label="All-clear messages"]')).toBeNull();
+    });
+
+    it('has no Settings or gear button in the header', () => {
+      mockToggle({ on: true });
+      mount(<Alerts />);
+      expect(box.querySelector('a[href="#/settings"]')).toBeNull();
+    });
   });
 });

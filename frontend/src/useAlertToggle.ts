@@ -53,3 +53,5 @@ export function useAlertToggle() {
       }),
   };
 }
+
+export type AlertToggle = ReturnType<typeof useAlertToggle>;

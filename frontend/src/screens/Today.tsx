@@ -18,9 +18,6 @@ function updated(ms: number): string {
   return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
-function Menu() {
-  return <a class="ib" href="#/settings" aria-label="Settings">☰</a>;
-}
 function Plus() {
   return <a class="ib" href="#/cities/add" aria-label="Add a city">＋</a>;
 }
@@ -31,7 +28,7 @@ export function Today() {
   if (!city || cities.length === 0) {
     return (
       <>
-        <Header left={<Menu />} title="Weather" right={<Plus />} />
+        <Header title="Weather" right={<Plus />} />
         <div class="card status">
           <p class="status-title">Where to?</p>
           <p class="muted">Add a US city or ZIP code to see its forecast.</p>
@@ -50,7 +47,7 @@ function CityToday({ city }: { city: City }) {
   const online = useOnline();
   return (
     <>
-      <Header left={<Menu />} title={city.name} sub={f ? `Updated ${updated(f.fetchedAt)}${f.source === 'nws' ? ' · From NWS' : ''}${stale[city.id] ? " · Couldn't refresh" : ''}` : undefined} right={<Plus />} />
+      <Header title={city.name} sub={f ? `Updated ${updated(f.fetchedAt)}${f.source === 'nws' ? ' · From NWS' : ''}${stale[city.id] ? " · Couldn't refresh" : ''}` : undefined} right={<Plus />} />
       {f && stale[city.id] ? (
         <OfflineNotice text={offlineText(online, f.fetchedAt, Date.now())} />
       ) : alerts.failed ? (

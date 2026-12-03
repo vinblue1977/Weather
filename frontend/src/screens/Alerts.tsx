@@ -1,8 +1,14 @@
 import { cityLabel } from '../cities';
+import { Collapsible } from '../components/Collapsible';
 import { Header } from '../components/Header';
+import { OfflineNotice } from '../components/OfflineNotice';
+import { Segmented, Switch } from '../components/Switch';
+import { cityStore } from '../data';
+import type { MinSeverity } from '../api';
 import { useActiveAlerts, useCities, useOnline } from '../hooks';
 import { alertsOfflineText } from '../offlineCache';
-import { UNAVAILABLE_TEXT, useAlertToggle } from '../useAlertToggle';
+import { UNAVAILABLE_TEXT, useAlertToggle, type AlertToggle } from '../useAlertToggle';
+import { LEVELS, useServerSettings } from '../useServerSettings';
 import { groupAlerts, isUrgent, untilText, type Grouped } from '../weather/alerts';
 
 function AlertCard({ g, now }: { g: Grouped; now: number }) {
@@ -38,8 +44,14 @@ function AlertCard({ g, now }: { g: Grouped; now: number }) {
 /** An answer older than this is not shown as "no active alerts": the check is repeated first. */
 const RECENT_MS = 15 * 60 * 1000;
 
-function EnableCard({ online }: { online: boolean }) {
-  const t = useAlertToggle();
+/** The closed "Alert settings" header: "Off", "On" while the saved level is still loading, then "On · Severe+". */
+function alertSummary(on: boolean, level: MinSeverity | undefined): string {
+  if (!on) return 'Off';
+  const text = LEVELS.find((l) => l.id === level)?.text;
+  return text ? `On · ${text}` : 'On';
+}
+
+function EnableCard({ t, online }: { t: AlertToggle; online: boolean }) {
   if (t.on) return null;
   return (
     <section class="card enable">
@@ -62,6 +74,8 @@ export function Alerts() {
   const { cities } = useCities();
   const { byCity, failed, checkedAt, retry } = useActiveAlerts(cities);
   const online = useOnline();
+  const t = useAlertToggle();
+  const s = useServerSettings(t.on);
   const now = Date.now();
   const groups = groupAlerts(cities.map((c) => ({ place: cityLabel(c), alerts: byCity[c.id] })));
   const urgent = groups.filter((g) => isUrgent(g.alert));
@@ -70,8 +84,8 @@ export function Alerts() {
   const recent = checkedAt !== undefined && now - checkedAt < RECENT_MS;
   return (
     <>
-      <Header left={<a class="ib" href="#/" aria-label="Back to Today">‹</a>} title="Alerts" sub={cities.length ? `${cities.length} saved ${cities.length === 1 ? 'city' : 'cities'}` : undefined} right={<a class="ib" href="#/settings" aria-label="Settings">⚙</a>} />
-      <EnableCard online={online} />
+      <Header left={<a class="ib" href="#/" aria-label="Back to Today">‹</a>} title="Alerts" sub={cities.length ? `${cities.length} saved ${cities.length === 1 ? 'city' : 'cities'}` : undefined} />
+      <EnableCard t={t} online={online} />
       {cities.length === 0 ? <p class="hint">Save a city to see its alerts.</p> : null}
       {urgent.length > 0 ? <div class="sh">Active now</div> : null}
       {urgent.map((g) => <AlertCard g={g} now={now} />)}
@@ -92,6 +106,55 @@ export function Alerts() {
         </div>
       ) : null}
       {cities.length > 0 ? <p class="hint">Source: National Weather Service. Alerts for the places you saved only.</p> : null}
+
+      {t.on && !online ? <OfflineNotice text="Offline. Alert settings need a connection and are unchanged until you are back online." /> : null}
+      {t.on && t.error ? <p class="problem" role="alert">{t.error}</p> : null}
+      {t.on && s.problem ? <p class="problem" role="alert">{s.problem}</p> : null}
+      <Collapsible title="Alert settings" summary={alertSummary(t.on, s.settings?.minSeverity)} dimmed={!t.on} disabled={!t.on}>
+        <div class="set">
+          <div>
+            Severe weather alerts
+            <small>Push notifications on this device</small>
+          </div>
+          <Switch on={t.on} label="Severe weather alerts" disabled={!online || t.busy} onChange={(next) => void (next ? t.enable() : t.disable())} />
+        </div>
+        <p class="note">Alert me for</p>
+        <Segmented
+          value={s.settings?.minSeverity ?? 'Severe'}
+          options={LEVELS}
+          label="Lowest severity to alert for"
+          disabled={!s.settings || !online}
+          onChange={(minSeverity) => void s.change({ minSeverity })}
+        />
+        <div class="set">
+          <div>
+            All-clear messages
+            <small>Tell me when a warning ends</small>
+          </div>
+          <Switch on={s.settings?.allClear ?? true} label="All-clear messages" disabled={!s.settings || !online} onChange={(allClear) => void s.change({ allClear })} />
+        </div>
+        <div class="set">
+          <div>
+            Send a test notification
+            <small>{!online ? 'Needs a connection' : s.testNote || 'Check that this device receives alerts'}</small>
+          </div>
+          <button type="button" class="mini pill-btn" disabled={!online} onClick={() => void s.sendTest()}>Send</button>
+        </div>
+        <p class="note">Only severe weather: warnings, upgrades, updates and all-clear messages.</p>
+      </Collapsible>
+
+      {cities.length > 0 ? (
+        <Collapsible title="Alerts by city" summary={t.on ? `${cities.filter((c) => c.alerts).length} of ${cities.length} on` : 'Apply once alerts are on'} dimmed={!t.on}>
+          {cities.map((c) => (
+            <div class="set">
+              <div>{cityLabel(c)}</div>
+              <Switch on={c.alerts} label={`Alerts for ${cityLabel(c)}`} onChange={(next) => cityStore.setAlerts(c.id, next)} />
+            </div>
+          ))}
+          {!t.on ? <p class="note">These apply once alerts are on.</p> : null}
+        </Collapsible>
+      ) : null}
+      <p class="hint">Weather data: Open-Meteo, NWS backup. Alerts: National Weather Service.</p>
     </>
   );
 }
