@@ -3,12 +3,13 @@
 .mapwrap { position: relative; margin-top: 12px; border-radius: 24px; overflow: hidden; background: var(--well); height: min(52dvh, 480px); min-height: 260px; }
 .tmap { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
 .tmap:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.maplayers { position: absolute; inset: 0; transform-origin: 0 0; }
 .tile { position: absolute; width: 256px; height: 256px; max-width: none; pointer-events: none; }
 .tile.radar { opacity: .85; }
 .tile.radar.wait { visibility: hidden; }
 .tile.alerts { opacity: .8; }
 .wind { position: absolute; left: 0; top: 0; pointer-events: none; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.pin { position: absolute; transform: translate(-6px, -6px); pointer-events: none; display: flex; align-items: center; gap: 6px; font-size: 0.875rem; font-weight: 600; white-space: nowrap; text-shadow: 0 0 4px #000, 0 0 2px #000; }
+.pin { position: absolute; transform: translate(-6px, -6px); transform-origin: 0 0; pointer-events: none; display: flex; align-items: center; gap: 6px; font-size: 0.875rem; font-weight: 600; white-space: nowrap; text-shadow: 0 0 4px #000, 0 0 2px #000; }
 .pin i { width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 3px solid var(--bg); box-sizing: content-box; margin: -3px; flex: none; }
 .zoom { z-index: 2; position: absolute; right: 12px; top: 12px; display: flex; flex-direction: column; gap: 6px; }
 .zoom > button, .layersbtn { width: 44px; height: 44px; border-radius: 50%; background: var(--scrim); font-size: 1.25rem; }

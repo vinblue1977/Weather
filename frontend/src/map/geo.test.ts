@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { clampZoom, MAX_ZOOM, MIN_ZOOM, pan, project, toPixel, unproject, visibleTiles, zoomBy } from './geo';
+import { clampZoom, MAX_ZOOM, MIN_ZOOM, pan, project, toPixel, unproject, visibleTiles, zoomBy, pinchView } from './geo';
 
 describe('project', () => {
   it('round-trips and puts (0,0) at the world centre', () => {
@@ -64,3 +64,27 @@ describe('toPixel', () => {
     expect(p.y).toBeCloseTo(100);
   });
 });
+
+describe('pinchView', () => {
+  const view = { lat: 35.7721, lon: -78.6386, zoom: 6 };
+  const size = { w: 360, h: 420 };
+
+  it('keeps the place under the fingers where they are', () => {
+    const finger = { x: 300, y: 100 };
+    const next = pinchView(view, size, finger, finger, 2.1);
+    expect(next.zoom).toBe(7);
+    const c = project(view.lat, view.lon, view.zoom);
+    const place = unproject(c.x + finger.x - size.w / 2, c.y + finger.y - size.h / 2, view.zoom);
+    const after = toPixel(next, size, place.lat, place.lon);
+    expect(after.x).toBeCloseTo(finger.x, 5);
+    expect(after.y).toBeCloseTo(finger.y, 5);
+  });
+
+  it('settles on the nearest level and stays within the zoom range', () => {
+    const mid = { x: 180, y: 210 };
+    expect(pinchView(view, size, mid, mid, 1.3).zoom).toBe(6);
+    expect(pinchView(view, size, mid, mid, 100).zoom).toBe(MAX_ZOOM);
+    expect(pinchView(view, size, mid, mid, 0.001).zoom).toBe(MIN_ZOOM);
+  });
+});
+

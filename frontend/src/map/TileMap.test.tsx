@@ -3,7 +3,7 @@ import { render, type ComponentChildren } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { pan, zoomBy, type View } from './geo';
+import { pan, pinchView, zoomBy, type View } from './geo';
 import { TileMap, type TileCounts } from './TileMap';
 
 const raleigh: View = { lat: 35.7721, lon: -78.6386, zoom: 7 };
@@ -118,9 +118,66 @@ describe('TileMap', () => {
       Object.assign(move, { pointerId: 1 });
       map.dispatchEvent(move);
 
-      map.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+      const up = new MouseEvent('pointerup', { bubbles: true });
+      Object.assign(up, { pointerId: 1 });
+      map.dispatchEvent(up);
     });
 
     expect(onView).toHaveBeenNthCalledWith(4, pan(raleigh, 40, -30));
+  });
+
+  function pointer(map: HTMLElement, type: string, pointerId: number, clientX: number, clientY: number) {
+    const e = new MouseEvent(type, { bubbles: true, clientX, clientY });
+    Object.assign(e, { pointerId });
+    act(() => {
+      map.dispatchEvent(e);
+    });
+  }
+
+  function pinchSetup() {
+    const onView = vi.fn<(v: View) => void>();
+    mount(<TileMap view={raleigh} onView={onView} frames={frames} current={3} nonce={0} onCounts={vi.fn()} />);
+    const map = box.querySelector('[role="application"]') as HTMLElement;
+    map.setPointerCapture = vi.fn();
+    const layers = box.querySelector('.maplayers') as HTMLElement;
+    pointer(map, 'pointerdown', 1, 130, 210);
+    pointer(map, 'pointerdown', 2, 230, 210);
+    return { onView, map, layers };
+  }
+
+  it('stretches the map while two fingers spread, then zooms once around them when one lifts', () => {
+    const { onView, map, layers } = pinchSetup();
+    pointer(map, 'pointermove', 1, 80, 210);
+    pointer(map, 'pointermove', 2, 280, 210);
+
+    expect(onView).not.toHaveBeenCalled();
+    expect(layers.style.transform).toContain('scale(2)');
+
+    pointer(map, 'pointerup', 2, 280, 210);
+    expect(layers.style.transform).toBe('');
+    expect(onView).toHaveBeenCalledTimes(1);
+    expect(onView).toHaveBeenLastCalledWith(pinchView(raleigh, { w: 360, h: 420 }, { x: 180, y: 210 }, { x: 180, y: 210 }, 2));
+
+    // The finger still down drags from where it is, without a jump.
+    pointer(map, 'pointermove', 1, 90, 215);
+    expect(onView).toHaveBeenLastCalledWith(pan(raleigh, 10, 5));
+  });
+
+  it('drops a pinch the browser cancels', () => {
+    const { onView, map, layers } = pinchSetup();
+    pointer(map, 'pointermove', 2, 330, 210);
+    pointer(map, 'pointercancel', 2, 330, 210);
+
+    expect(layers.style.transform).toBe('');
+    expect(onView).not.toHaveBeenCalled();
+  });
+
+  it('ignores a pinch if something else moved the map while the fingers were down', () => {
+    const { onView, map } = pinchSetup();
+    pointer(map, 'pointermove', 2, 330, 210);
+    mount(<TileMap view={zoomBy(raleigh, -1)} onView={onView} frames={frames} current={3} nonce={0} onCounts={vi.fn()} />);
+    pointer(map, 'pointerup', 2, 330, 210);
+
+    expect(onView).not.toHaveBeenCalled();
   });
 });
