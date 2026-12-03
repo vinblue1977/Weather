@@ -39,11 +39,11 @@ describe('HourStrip', () => {
     expect(rows[0]?.querySelector('b')?.textContent).toBe('50°');
   });
 
-  it('shows the rain chance only from 10%, and draws an empty bar when it is unknown', () => {
-    const box = mount([hour(0, 9), hour(1, 10), hour(2, null)]);
+  it('always shows the rain chance, 0% included, and leaves it blank with an empty bar only when it is unknown', () => {
+    const box = mount([hour(0, 0), hour(1, 10), hour(2, null)]);
     const labels = [...box.querySelectorAll('.hp')].map((e) => e.textContent);
-    expect(labels).toEqual(['', '10%', '']);
+    expect(labels).toEqual(['0%', '10%', '']);
     const heights = [...box.querySelectorAll<HTMLElement>('.hbar i')].map((e) => e.style.height);
-    expect(heights).toEqual(['9%', '10%', '0%']);
+    expect(heights).toEqual(['0%', '10%', '0%']);
   });
 });

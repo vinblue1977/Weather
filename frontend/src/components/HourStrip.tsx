@@ -16,7 +16,7 @@ export function HourStrip({ hours }: { hours: Hour[] }) {
             <span class="hbar" aria-hidden="true">
               <i style={{ height: `${pop ?? 0}%` }} />
             </span>
-            <span class="hp">{pop !== null && pop >= 10 ? `${pop}%` : ''}</span>
+            <span class="hp">{pop === null ? '' : `${pop}%`}</span>
           </li>
         );
       })}

@@ -20,14 +20,16 @@
   --tint-cloud: #232626;
   --tint-storm: #2d2227;
   color-scheme: dark;
-  /* Type: sizes are in rem so the system text size applies (1rem = 16px). Most text keeps the original small sizes;
-     only the 10-day forecast and the tonight's tip card are larger. */
-  --fs-fc-row: 1.0625rem;
-  --fs-fc-small: .9375rem;
+  /* Type: sizes are in rem so the system text size applies (1rem = 14px by default, see html below). The 10-day forecast keeps
+     its earlier size (old rem x 16/14); everything else, the tonight's tip card included, follows the smaller root. */
+  --fs-fc-row: 1.2143rem;
+  --fs-fc-small: 1.0714rem;
   --fs-tip: 1rem;
   --fs-tip-title: 1.0625rem;
 }
-html { -webkit-text-size-adjust: 100%; background: var(--bg); }
+/* 1rem = 14px at the default text size (87.5% keeps the user's text-size setting working). The 10-day forecast and the touch targets are
+   written as the old 16px rem value x 16/14, so they keep their size. */
+html { font-size: 87.5%; -webkit-text-size-adjust: 100%; background: var(--bg); }
 /* No double-tap zoom (pinch zoom stays on for accessibility). */
 html, body, a, button, input, label, summary, [role='tab'] { touch-action: manipulation; }
 
@@ -65,7 +67,7 @@ body {
   padding: 10px 4px;
   border-radius: 99px;
   color: var(--mute);
-  font-size: 1rem;
+  font-size: 0.9286rem;
   text-decoration: none;
   white-space: nowrap;
 }
@@ -87,7 +89,7 @@ a { color: inherit; }
 
 .now { padding: 10px 8px 6px; container-type: inline-size; }
 .nowrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.nowrow > div:first-child { flex: 1 1 10rem; min-width: 0; }
+.nowrow > div:first-child { flex: 1 1 calc(10rem * 16 / 14); min-width: 0; }
 .t { font-size: 4.25rem; font-weight: 300; letter-spacing: -2px; line-height: 1; }
 .t sup { font-size: 1.5rem; letter-spacing: 0; vertical-align: top; position: relative; top: 6px; color: var(--mute); }
 .cond { font-size: 1.125rem; margin-top: 4px; }
@@ -98,8 +100,8 @@ a { color: inherit; }
 .fact-label .fl { display: block; overflow: hidden; text-overflow: ellipsis; }
 .fv { color: var(--ink); }
 /* One line, never wrapped: as the line gets narrower in rem (small screen or large text), drop the condition word, then feels-like. */
-@container (max-width: 18rem) { .now .fact-label { display: none; } }
-@container (max-width: 14.5rem) { .now .fact-feels { display: none; } }
+@container (max-width: calc(18rem * 16 / 14)) { .now .fact-label { display: none; } }
+@container (max-width: calc(14.5rem * 16 / 14)) { .now .fact-feels { display: none; } }
 .icon { font-size: 4rem; line-height: 1; flex: none; animation: bob 4s ease-in-out infinite; }
 @keyframes bob { 50% { transform: translateY(-6px); } }
 @media (prefers-reduced-motion: reduce) { .icon { animation: none; } }
@@ -126,25 +128,25 @@ svg text { font-family: inherit; }
 .tip span { font-size: 2.25rem; line-height: 1; flex: none; }
 .tip small { display: block; color: var(--mute); font-size: var(--fs-tip); margin-top: 4px; line-height: 1.4; }
 
-.d { display: grid; grid-template-columns: 3.4rem 1.75rem 2.75rem minmax(2rem, 1fr) 6.75rem; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 11px 0; text-align: left; font-size: var(--fs-fc-row); }
+.d { display: grid; grid-template-columns: 3.8857rem 2rem 3.1429rem minmax(2.2857rem, 1fr) 7.7143rem; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 11px 0; text-align: left; font-size: var(--fs-fc-row); }
 /* The forecast card's width in rem shrinks with narrow screens and with large text; degrade in steps. */
-@container (max-width: 18.75rem) {
-  .d { grid-template-columns: 3.1rem 1.5rem 2.8rem minmax(0, 1fr) 6.2rem; gap: 4px; font-size: var(--fs-fc-row); }
+@container (max-width: 21.4286rem) {
+  .d { grid-template-columns: 3.5429rem 1.7143rem 3.2rem minmax(0, 1fr) 7.0857rem; gap: 4px; font-size: var(--fs-fc-row); }
   .d .tt { font-size: var(--fs-fc-row); }
 }
-@container (max-width: 15rem) {
-  .d { grid-template-columns: 3.1rem 1.5rem minmax(0, 1fr); }
+@container (max-width: 17.1429rem) {
+  .d { grid-template-columns: 3.5429rem 1.7143rem minmax(0, 1fr); }
   .d .r, .d .p { display: none; }
   .d .tt { white-space: normal; }
 }
 .dw + .dw { border-top: 1px solid var(--line); }
-.chev { display: inline-block; width: 1.1rem; text-align: right; color: var(--mute); transition: transform .15s; }
+.chev { display: inline-block; width: 1.2571rem; text-align: right; color: var(--mute); transition: transform .15s; }
 .chev.up { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) { .chev { transition: none; } }
 .dp { background: var(--well); border-radius: 16px; padding: 12px 14px; margin: 0 0 12px; }
 .dh { font-size: var(--fs-fc-row); font-weight: 500; margin-bottom: 6px; }
-.sts { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); gap: 12px 10px; margin-top: 10px; }
-.sl { font-size: 0.9375rem; color: var(--mute); }
+.sts { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.4286rem, 1fr)); gap: 12px 10px; margin-top: 10px; }
+.sl { font-size: 1.0714rem; color: var(--mute); }
 .sv { font-size: var(--fs-fc-row); font-weight: 500; }
 .d .p { font-size: var(--fs-fc-small); color: var(--rain); text-align: right; }
 .r { height: 5px; border-radius: 3px; background: var(--line); position: relative; }
@@ -173,18 +175,18 @@ svg text { font-family: inherit; }
 .ds { font-size: 0.9375rem; color: var(--mute); margin-top: 2px; }
 .ds .facts { margin-top: 0; font-size: inherit; gap: 0 14px; }
 /* Normally one line: the condition shrinks with an ellipsis and H and L stay whole. At large text the row is too narrow for that, so the items wrap whole onto a second line instead. */
-@container (max-width: 8rem) { .ds .facts { flex-wrap: wrap; overflow: visible; } .ds .fact-label { max-width: 100%; } .ds .fact::after { display: none; } }
+@container (max-width: calc(8rem * 16 / 14)) { .ds .facts { flex-wrap: wrap; overflow: visible; } .ds .fact-label { max-width: 100%; } .ds .fact::after { display: none; } }
 .ic { font-size: 1.75rem; }
 .big { font-size: 2.125rem; font-weight: 300; letter-spacing: -1px; margin-left: auto; }
 .row.editing { flex-wrap: wrap; }
 .row.editing .rowmain { order: -1; flex: 1 1 100%; }
 .reorder { display: flex; gap: 8px; }
 .row.editing .del { margin-left: auto; }
-.mini { width: 2.75rem; min-height: 44px; font-size: 0.8125rem; color: var(--blue); border-radius: 8px; background: rgba(255, 255, 255, .08); }
+.mini { width: 3.1429rem; min-height: 44px; font-size: 0.8125rem; color: var(--blue); border-radius: 8px; background: rgba(255, 255, 255, .08); }
 .mini:disabled { opacity: .3; }
 .mini.del { width: 44px; height: 44px; border-radius: 50%; font-size: 1rem; color: #ffb4ab; }
 .plus { font-size: 1.625rem; color: var(--blue); margin-left: auto; width: 44px; height: 44px; }
-.ok { margin-left: auto; color: #7fd69a; font-size: 1.125rem; width: 2.25rem; text-align: center; }
+.ok { margin-left: auto; color: #7fd69a; font-size: 1.125rem; width: 2.5714rem; text-align: center; }
 
 button:focus-visible, a:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .mini.retry { width: auto; height: 40px; padding: 0 12px; border-radius: 99px; font-size: 0.9375rem; }
@@ -193,24 +195,24 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--blue); outline-
 .banner { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding: 12px 16px; border-radius: 20px; text-decoration: none; }
 .banner.urgent { background: #4a2220; color: #ffb4ab; }
 .banner.caution { background: #3d3320; color: #ffd180; }
-.banner .mark { font-size: 1.25rem; }
+.banner .mark { font-size: calc(1.25rem * 16 / 14); }
 .banner .msg { flex: 1; min-width: 0; }
-.banner b { display: block; font-size: 0.9375rem; font-weight: 500; }
-.banner small { display: block; font-size: 0.9062rem; opacity: .85; }
-.banner .go { font-size: 0.9375rem; white-space: nowrap; }
+.banner b { display: block; font-size: calc(0.9375rem * 16 / 14); font-weight: 500; }
+.banner small { display: block; font-size: calc(0.9062rem * 16 / 14); opacity: .85; }
+.banner .go { font-size: calc(0.9375rem * 16 / 14); white-space: nowrap; }
 
 .acard { background: var(--card); border-radius: 24px; padding: 16px; margin-top: 12px; }
 .acard.hot { background: #3a1f1f; border: 1px solid #6d3430; }
-.acard h3 { font-size: 1.125rem; font-weight: 600; color: #ffb4ab; display: flex; gap: 10px; align-items: center; }
+.acard h3 { font-size: calc(1.125rem * 16 / 14); font-weight: 600; color: #ffb4ab; display: flex; gap: 10px; align-items: center; }
 .acard.warm h3 { color: #ffd180; }
-.acard .when { font-size: 0.9375rem; color: #e6b8b3; margin-top: 4px; }
+.acard .when { font-size: calc(0.9375rem * 16 / 14); color: #e6b8b3; margin-top: 4px; }
 .acard.warm .when { color: #e8d3a8; }
-.acard p { font-size: 1rem; line-height: 1.5; color: #d3d8e0; margin-top: 8px; }
-.acard details { margin-top: 8px; font-size: 0.9375rem; color: var(--blue); }
+.acard p { font-size: calc(1rem * 16 / 14); line-height: 1.5; color: #d3d8e0; margin-top: 8px; }
+.acard details { margin-top: 8px; font-size: calc(0.9375rem * 16 / 14); color: var(--blue); }
 .acard summary { cursor: pointer; }
 .acard .full { white-space: pre-line; }
 .acard .meta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
-.acard .meta span { background: #ffffff14; border-radius: 99px; padding: 5px 11px; font-size: 0.9062rem; }
+.acard .meta span { background: #ffffff14; border-radius: 99px; padding: 5px 11px; font-size: calc(0.9062rem * 16 / 14); }
 
 .enable .plain { font-size: 1rem; line-height: 1.5; color: #d3d8e0; }
 .btn:disabled { opacity: .6; }
@@ -253,4 +255,4 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--blue); outline-
 .hr b { font-weight: 500; }
 .hbar { display: flex; align-items: flex-end; width: 5px; height: 28px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .hbar i { display: block; width: 100%; background: var(--rain); }
-.hr .hp { font-size: .875rem; color: var(--rain); min-height: 1.1em; }
+.hr .hp { font-size: .9286rem; color: var(--rain); min-height: 1.1em; }
