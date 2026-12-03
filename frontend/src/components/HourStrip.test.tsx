@@ -46,4 +46,50 @@ describe('HourStrip', () => {
     const heights = [...box.querySelectorAll<HTMLElement>('.hbar i')].map((e) => e.style.height);
     expect(heights).toEqual(['0%', '10%', '0%']);
   });
+
+  it('opens the tapped hour below the strip, switches to another, and closes on a second tap', () => {
+    const box = mount([
+      { ...hour(14, 70), feels: 52, wind: 12, dir: 90, rain: 0.08, humidity: 84 },
+      hour(15, 10),
+    ]);
+    const [first, second] = [...box.querySelectorAll<HTMLButtonElement>('button.hr')];
+    expect(box.querySelector('[role="region"]')).toBeNull();
+
+    act(() => first?.click());
+    expect(first?.getAttribute('aria-expanded')).toBe('true');
+    const text = box.querySelector('[role="region"]')?.textContent;
+    expect(text).toContain('2 PM · Sunny');
+    expect(text).toContain('Feels like52°');
+    expect(text).toContain('Wind12 mph E');
+    expect(text).toContain('Rain0.08 in');
+    expect(text).toContain('Gusts–');
+    expect(text).not.toContain('Snow');
+
+    act(() => second?.click());
+    expect(box.querySelector('[role="region"]')?.getAttribute('aria-label')).toBe('3 PM details');
+    expect(first?.getAttribute('aria-expanded')).toBe('false');
+
+    act(() => second?.click());
+    expect(box.querySelector('[role="region"]')).toBeNull();
+  });
+
+  it('describes an hour after sunset as night', () => {
+    const days = [{ date: '2026-11-30', code: 0, hi: 60, lo: 40, pop: null, rain: null, snow: null, sunrise: '2026-11-30T07:05', sunset: '2026-11-30T17:02', windMax: null, gustMax: null }];
+    const box = document.createElement('div');
+    act(() => {
+      render(<HourStrip hours={[hour(21, 0)]} days={days} />, box);
+    });
+    act(() => box.querySelector<HTMLButtonElement>('button.hr')?.click());
+    expect(box.querySelector('.dh')?.textContent).toContain('9 PM · Clear');
+  });
+
+  it("uses the source's own day or night, and leaves out Feels like when it has none", () => {
+    const box = document.createElement('div');
+    act(() => {
+      render(<HourStrip hours={[{ ...hour(23, 0), isDay: false }]} hasFeels={false} />, box);
+    });
+    act(() => box.querySelector<HTMLButtonElement>('button.hr')?.click());
+    expect(box.querySelector('.dh')?.textContent).toContain('11 PM · Clear');
+    expect(box.textContent).not.toContain('Feels like');
+  });
 });

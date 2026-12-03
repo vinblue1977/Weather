@@ -198,6 +198,7 @@ export function parseNwsForecast(json: unknown, now: number, daily?: unknown): F
     code: p.code,
     humidity: p.humidity,
     dew: p.dew,
+    isDay: p.isDay,
   }));
   const first = parsed[0] as Period;
   const current: Current = {

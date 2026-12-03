@@ -1,6 +1,7 @@
 import { describeCode } from '../weather/codes';
 import { compass, dayHours, dayWind, fmtAmount, fmtClock, peakWindDir, weekday } from '../weather/summary';
 import type { Day, Hour } from '../weather/types';
+import { Stat } from './Stat';
 import { TempChart } from './TempChart';
 
 interface Props {
@@ -16,15 +17,6 @@ interface Props {
 /** "40%", "0%" when dry, a dash when the chance is unknown. */
 function popLabel(pop: number | null): string {
   return pop === null ? '–' : `${Math.round(pop)}%`;
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div class="st">
-      <div class="sl">{label}</div>
-      <div class="sv">{value}</div>
-    </div>
-  );
 }
 
 /** One row of the 10-day forecast: a button that opens that day's details right under it. */
