@@ -7,6 +7,7 @@ import { useCities, useOnline } from '../hooks';
 import { zoomBy, type View } from '../map/geo';
 import { ATTRIBUTION, frameLabel, frameOffsets, frameTime, inRadarCoverage, needsRefresh, radarStatus, REFRESH_MS, STATUS_TEXT } from '../map/radar';
 import { loadTemps, TEMPS_REFRESH_MS, type TempGrid } from '../map/temperature';
+import { LayersMenu } from '../map/LayersMenu';
 import { TileMap, type TileCounts } from '../map/TileMap';
 import '../map/map.css';
 
@@ -45,6 +46,8 @@ export function MapScreen() {
   const frames = useMemo(() => offsets.map((o) => frameTime(now, o)), [offsets, now]);
   const [index, setIndex] = useState(offsets.length - 1);
   const [playing, setPlaying] = useState(false);
+  const [showAlerts, setShowAlerts] = useState(false);
+  const [alertsFailed, setAlertsFailed] = useState(false);
   const [nonce, setNonce] = useState(0);
   const [counts, setCounts] = useState<TileCounts>({ loaded: 0, failed: 0, total: 0 });
   const online = useOnline();
@@ -112,10 +115,14 @@ export function MapScreen() {
           nonce={nonce}
           onCounts={setCounts}
           temps={temps}
+          alerts={showAlerts}
+          alertsStamp={Math.floor(now / REFRESH_MS)}
+          onAlertsFailed={setAlertsFailed}
         />
         <div class="zoom">
           <button type="button" aria-label="Zoom in" onClick={() => setView((v) => zoomBy(v, 1))}>+</button>
           <button type="button" aria-label="Zoom out" onClick={() => setView((v) => zoomBy(v, -1))}>−</button>
+          <LayersMenu alerts={showAlerts} onAlerts={setShowAlerts} />
         </div>
         {status !== 'ready' && (
           <div class={`mapstatus ${status === 'error' || status === 'offline' || status === 'uncovered' ? 'bad' : ''}`} role={status === 'loading' ? 'status' : 'alert'}>
@@ -147,6 +154,16 @@ export function MapScreen() {
           <div class="legrow"><b>Rain</b><span class="ramp"><i class="r0" /><i class="r1" /><i class="r2" /><i class="r3" /><i class="r4" /><i class="r5" /></span></div>
           <div class="legrow"><b>Snow</b><span class="ramp"><i class="s0" /><i class="s1" /><i class="s2" /><i class="s3" /><i class="s4" /></span></div>
           <div class="legrow"><b>Mix</b><span class="ramp"><i class="mx" /></span></div>
+          {showAlerts ? (
+            <div class={`legrow${alertsFailed ? ' bad' : ''}`} role={alertsFailed ? 'alert' : undefined}>
+              <b>Alerts</b>
+              <span>
+                {alertsFailed
+                  ? 'Warnings could not be loaded, so some may be missing here. Check the Alerts tab.'
+                  : 'Areas under National Weather Service warnings, watches and advisories'}
+              </span>
+            </div>
+          ) : null}
           <div class="legrow scale"><b /><span>Very light</span><span>Intense</span></div>
         </div>
       </div>

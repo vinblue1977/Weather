@@ -9,7 +9,7 @@
 
 export const RADAR_HOST = 'https://mapservices.weather.noaa.gov';
 export const BASE_HOST = 'https://basemaps.cartocdn.com';
-export const ATTRIBUTION = 'Radar data: NOAA/NWS · Map © OpenStreetMap contributors, © CARTO';
+export const ATTRIBUTION = 'Radar and warnings: NOAA/NWS · Map © OpenStreetMap contributors, © CARTO';
 
 const WMS_PATH = '/eventdriven/services/radar/radar_base_reflectivity_time/ImageServer/WMSServer';
 const WORLD = 20037508.342789244; // half the width of the Web Mercator world, in metres
@@ -32,12 +32,17 @@ export function frameTime(nowMs: number, offsetMin: number): string | null {
   return new Date(t).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
-/** One 256 px XYZ tile as a WMS GetMap request in Web Mercator. */
-export function radarUrl(time: string | null, z: number, x: number, y: number): string {
+/** The Web Mercator bounding box of one XYZ tile: "minx,miny,maxx,maxy" in metres. */
+function tileBbox(z: number, x: number, y: number): string {
   const size = (2 * WORLD) / 2 ** z;
   const minx = -WORLD + x * size;
   const maxy = WORLD - y * size;
-  const bbox = [minx, maxy - size, minx + size, maxy].map((n) => n.toFixed(2)).join(',');
+  return [minx, maxy - size, minx + size, maxy].map((n) => n.toFixed(2)).join(',');
+}
+
+/** One 256 px XYZ tile as a WMS GetMap request in Web Mercator. */
+export function radarUrl(time: string | null, z: number, x: number, y: number): string {
+  const bbox = tileBbox(z, x, y);
   const params = new URLSearchParams({
     service: 'WMS',
     version: '1.3.0',
@@ -53,6 +58,27 @@ export function radarUrl(time: string | null, z: number, x: number, y: number): 
   });
   if (time) params.set('time', time);
   return `${RADAR_HOST}${WMS_PATH}?${params.toString()}`;
+}
+
+const ALERTS_PATH = '/eventdriven/rest/services/WWA/watch_warn_adv/MapServer/export';
+
+/**
+ * One 256 px tile of the NWS warnings, watches and advisories map (same host as the radar, US government data, drawn in NWS's own
+ * colours). `stamp` changes every few minutes so the browser asks again instead of reusing an old tile.
+ */
+export function alertsUrl(z: number, x: number, y: number, stamp: number): string {
+  const params = new URLSearchParams({
+    bbox: tileBbox(z, x, y),
+    bboxSR: '3857',
+    imageSR: '3857',
+    size: '256,256',
+    format: 'png32',
+    transparent: 'true',
+    f: 'image',
+    layers: 'show:1', // layer 1 "WatchesWarnings" (0 is "CurrentWarnings"), as listed by the service's ?f=json
+    _: String(stamp),
+  });
+  return `${RADAR_HOST}${ALERTS_PATH}?${params.toString()}`;
 }
 
 /** Dark Matter tile; CARTO's API key (optional, set at build time) goes in the `key` query parameter. */

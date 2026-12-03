@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { baseUrl, frameLabel, frameOffsets, frameTime, inRadarCoverage, needsRefresh, radarStatus, radarUrl } from './radar';
+import { alertsUrl, baseUrl, frameLabel, frameOffsets, frameTime, inRadarCoverage, needsRefresh, radarStatus, radarUrl } from './radar';
 
 describe('frames', () => {
   it('lists twelve frames, oldest first, ending at now', () => {
@@ -31,6 +31,17 @@ describe('urls', () => {
     expect(u.searchParams.has('time')).toBe(false);
     const sw = new URL(radarUrl(null, 1, 0, 1));
     expect(sw.searchParams.get('bbox')).toBe('-20037508.34,-20037508.34,0.00,0.00');
+  });
+  it('builds an NWS warnings tile request for the same tile, with a stamp that busts the cache', () => {
+    const u = new URL(alertsUrl(1, 0, 0, 7));
+    expect(u.origin).toBe('https://mapservices.weather.noaa.gov');
+    expect(u.pathname).toBe('/eventdriven/rest/services/WWA/watch_warn_adv/MapServer/export');
+    expect(u.searchParams.get('bbox')).toBe(new URL(radarUrl(null, 1, 0, 0)).searchParams.get('bbox'));
+    expect(u.searchParams.get('bboxSR')).toBe('3857');
+    expect(u.searchParams.get('size')).toBe('256,256');
+    expect(u.searchParams.get('layers')).toBe('show:1');
+    expect(u.searchParams.get('transparent')).toBe('true');
+    expect(alertsUrl(1, 0, 0, 7)).not.toBe(alertsUrl(1, 0, 0, 8));
   });
   it('adds the time for past frames', () => {
     expect(new URL(radarUrl('2026-12-01T01:10:00Z', 6, 17, 25)).searchParams.get('time')).toBe('2026-12-01T01:10:00Z');
