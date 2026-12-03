@@ -12,6 +12,8 @@ export interface Current {
 }
 
 export interface Hour {
+  /** Set by sources that say so (NWS); otherwise worked out from sunrise and sunset. */
+  isDay?: boolean;
   /** Local time at the place, `YYYY-MM-DDTHH:00`. */
   time: string;
   temp: number;

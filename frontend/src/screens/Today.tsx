@@ -107,7 +107,7 @@ function Body({ f }: { f: Forecast }) {
 
       <section class="card">
         <h2>Next hours</h2>
-        <HourStrip hours={f.hours} />
+        <HourStrip hours={f.hours} days={f.days} hasFeels={f.source !== 'nws'} />
         <div class="chips">
           {chips(f.hours).map((c) => (
             <div class={`chip ${c.kind}`}>● {c.text}</div>
