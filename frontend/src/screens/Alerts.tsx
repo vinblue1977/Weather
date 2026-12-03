@@ -12,7 +12,10 @@ function AlertCard({ g, now }: { g: Grouped; now: number }) {
   const summary = alert.description.length > 320 ? `${alert.description.slice(0, 320).trimEnd()}…` : alert.description;
   return (
     <article class={`acard ${urgent ? 'hot' : 'warm'}`}>
-      <h3><span aria-hidden="true">⚠</span>{alert.event}</h3>
+      <h3>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L2 20h20z" /><path d="M12 10v5M12 17.5v.5" /></svg>
+        {alert.event}
+      </h3>
       <div class="when">{[until, 'National Weather Service'].filter(Boolean).join(' · ')}</div>
       {summary ? <p>{summary}</p> : null}
       {alert.instruction ? <p><b>What to do.</b> {alert.instruction}</p> : null}

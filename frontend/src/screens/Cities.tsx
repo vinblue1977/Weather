@@ -5,23 +5,27 @@ import { cityStore } from '../data';
 import { Facts } from '../components/Facts';
 import { Header } from '../components/Header';
 import { OfflineNotice } from '../components/OfflineNotice';
-import { useCities, useForecasts, useOnline } from '../hooks';
+import { useActiveAlerts, useCities, useForecasts, useOnline } from '../hooks';
 import { offlineText } from '../offlineCache';
 import { describeCode } from '../weather/codes';
-import { cityFacts } from '../weather/summary';
+import { isUrgent, stillActive, type WeatherAlert } from '../weather/alerts';
+import { cityFacts, tempRange } from '../weather/summary';
 import { isUsLatLon } from '../weather/validate';
 import type { Forecast } from '../weather/types';
 
-function Row({ city, f, failed, online, editing, first, last, onRetry }: { city: City; f?: Forecast; failed: boolean; online: boolean; editing: boolean; first: boolean; last: boolean; onRetry: () => void }) {
+function Row({ city, f, alerts, failed, online, editing, first, last, onRetry }: { city: City; f?: Forecast; alerts?: WeatherAlert[]; failed: boolean; online: boolean; editing: boolean; first: boolean; last: boolean; onRetry: () => void }) {
   const cond = f ? describeCode(f.current.code, f.current.isDay) : null;
   const today = f?.days[0];
-  const kind = cond?.kind ?? 'cloud';
+  const range = f ? tempRange(f.days) : null;
+  const span = range ? range.max - range.min || 1 : 1;
+  const active = stillActive(alerts, Date.now());
+  const top = [...active].sort((a, b) => Number(isUrgent(b)) - Number(isUrgent(a)))[0] ?? null;
   const open = () => {
     cityStore.select(city.id);
     window.location.hash = '#/';
   };
   return (
-    <div class={`row k-${kind}${editing ? ' editing' : ''}`}>
+    <div class={`row${editing ? ' editing' : ''}`}>
       {editing ? (
         <div class="reorder">
           <button type="button" class="mini" disabled={first} aria-label={`Move ${city.name} up`} onClick={() => cityStore.move(city.id, -1)}>▲</button>
@@ -32,7 +36,27 @@ function Row({ city, f, failed, online, editing, first, last, onRetry }: { city:
         <span class="ic" aria-hidden="true">{cond?.emoji ?? '⏳'}</span>
         <span class="who">
           <span class="nm">{cityLabel(city)}</span>
-          <span class="ds">{cond ? <Facts facts={cityFacts(cond.label, today)} /> : failed ? (online ? 'Could not load' : 'Offline') : 'Loading…'}</span>
+          <span class="ds">
+            {!cond ? (
+              failed ? (
+                online ? 'Could not load' : 'Offline'
+              ) : (
+                'Loading…'
+              )
+            ) : top ? (
+              <span class={`al${isUrgent(top) ? ' urgent' : ''}`}>
+                <i aria-hidden="true" />
+                <span>{top.event}</span>
+              </span>
+            ) : (
+              <Facts facts={cityFacts(cond.label, today)} />
+            )}
+          </span>
+          {today && range ? (
+            <span class="r" aria-hidden="true">
+              <i style={{ left: `${((today.lo - range.min) / span) * 100}%`, right: `${100 - ((today.hi - range.min) / span) * 100}%` }} />
+            </span>
+          ) : null}
         </span>
         <span class="big">{f ? `${Math.round(f.current.temp)}°` : '–'}</span>
       </button>
@@ -46,6 +70,7 @@ export function Cities() {
   const { cities } = useCities();
   const { data, failed, stale, retry } = useForecasts(cities);
   const online = useOnline();
+  const alerts = useActiveAlerts(cities);
   const staleTimes = cities.filter((c) => stale[c.id]).flatMap((c) => data[c.id]?.fetchedAt ?? []);
   const [editing, setEditing] = useState(false);
   const [note, setNote] = useState('');
@@ -82,7 +107,7 @@ export function Cities() {
       {staleTimes.length > 0 ? <OfflineNotice text={offlineText(online, Math.min(...staleTimes), Date.now())} /> : null}
       {note ? <p class="hint" role="status">{note}</p> : null}
       {cities.map((c, i) => (
-        <Row city={c} f={data[c.id]} failed={failed[c.id] === true} online={online} editing={editing} first={i === 0} last={i === cities.length - 1} onRetry={retry} />
+        <Row city={c} f={data[c.id]} alerts={alerts.byCity[c.id]} failed={failed[c.id] === true} online={online} editing={editing} first={i === 0} last={i === cities.length - 1} onRetry={retry} />
       ))}
       {cities.length === 0 ? <p class="hint">No cities yet. Search above to add your first.</p> : <p class="hint">{editing ? 'Use ▲ ▼ to reorder, ✕ to remove' : 'Tap a city to see its forecast'}</p>}
     </>
