@@ -6,15 +6,12 @@ import { cityStore } from '../data';
 import { useCities, useOnline } from '../hooks';
 import { zoomBy, type View } from '../map/geo';
 import { ATTRIBUTION, frameLabel, frameOffsets, frameTime, inRadarCoverage, needsRefresh, radarStatus, REFRESH_MS, STATUS_TEXT } from '../map/radar';
-import { MapSearch } from '../map/MapSearch';
-import { addNote, pickedAfterEdit, placeLabel, placeToView } from '../map/search';
 import { loadTemps, TEMPS_REFRESH_MS, type TempGrid } from '../map/temperature';
 import { TileMap, type TileCounts } from '../map/TileMap';
-import type { Place } from '../weather/types';
 import '../map/map.css';
 
 const US_CENTER: View = { lat: 39.5, lon: -98.35, zoom: 4 };
-const CITY_ZOOM = 7;
+const CITY_ZOOM = 6;
 const PLAY_MS = 700;
 
 function viewFor(c: City | null): View {
@@ -52,12 +49,6 @@ export function MapScreen() {
   const [counts, setCounts] = useState<TileCounts>({ loaded: 0, failed: 0, total: 0 });
   const online = useOnline();
   const temps = useTemps(nonce);
-  // Search: the text, whether the results list is open, and the place picked from it (shown as a pin; never saved by itself).
-  const [searchText, setSearchText] = useState('');
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [picked, setPicked] = useState<Place | null>(null);
-  const [note, setNote] = useState('');
-
   // The newest frames move on every 5 minutes: recompute on a timer and when the app comes back to the foreground.
   useEffect(() => {
     const tick = () => setNow((t) => (needsRefresh(t, Date.now()) ? Date.now() : t));
@@ -85,33 +76,10 @@ export function MapScreen() {
     wasOnline.current = online;
   }, [online]);
 
-  const clearSearch = () => {
-    setSearchText('');
-    setSearchOpen(false);
-    setPicked(null);
-    setNote('');
-  };
   const pick = (c: City) => {
-    clearSearch();
     setCityId(c.id);
     setView(viewFor(c));
   };
-  const pickPlace = (p: Place) => {
-    setPicked(p);
-    setNote('');
-    setSearchText(placeLabel(p));
-    setSearchOpen(false);
-    setView(placeToView(p, searchText));
-  };
-  // The x returns to the selected saved city.
-  const resetSearch = () => {
-    clearSearch();
-    setView(viewFor(city));
-  };
-  const savePicked = () => {
-    if (picked) setNote(addNote(cityStore.add({ name: picked.name, state: picked.state, lat: picked.lat, lon: picked.lon })));
-  };
-  const pickedSaved = picked ? cityStore.has(picked.lat, picked.lon) : false; // re-evaluated when the saved cities change
   const covered = inRadarCoverage(view.lat, view.lon);
   const raw = radarStatus({ online, covered, ...counts });
   // The loading banner is for the first load only: later frame changes would flash it (and re-announce it).
@@ -124,32 +92,11 @@ export function MapScreen() {
 
   return (
     <>
-      <Header title="Radar" sub={picked ? placeLabel(picked) : city ? cityLabel(city) : 'United States'} />
-      <MapSearch
-        text={searchText}
-        onText={(t) => {
-          setSearchText(t);
-          setSearchOpen(true);
-          setPicked((p) => pickedAfterEdit(p, t));
-          setNote('');
-        }}
-        open={searchOpen}
-        online={online}
-        picked={picked !== null}
-        onPick={pickPlace}
-        onClear={resetSearch}
-      />
-      {picked && (
-        <div class="pickedbar">
-          <span class="nm">{placeLabel(picked)}</span>
-          {pickedSaved ? <span class="ok">Saved</span> : <button type="button" class="mini" onClick={savePicked}>Add to my cities</button>}
-        </div>
-      )}
-      {picked && note ? <p class="hint" role="status">{note}</p> : null}
+      <Header title="Radar" sub={city ? cityLabel(city) : 'United States'} />
       {cities.length > 1 && (
         <div class="seg-tabs scroll" role="group" aria-label="City">
           {cities.map((c) => (
-            <button type="button" key={c.id} class={!picked && c.id === city?.id ? 'on' : ''} aria-pressed={!picked && c.id === city?.id} onClick={() => pick(c)}>
+            <button type="button" key={c.id} class={c.id === city?.id ? 'on' : ''} aria-pressed={c.id === city?.id} onClick={() => pick(c)}>
               {c.name}
             </button>
           ))}
@@ -161,7 +108,7 @@ export function MapScreen() {
           onView={setView}
           frames={frames}
           current={index}
-          marker={picked ? { lat: picked.lat, lon: picked.lon, label: picked.name } : city ? { lat: city.lat, lon: city.lon, label: city.name } : undefined}
+          marker={city ? { lat: city.lat, lon: city.lon, label: city.name } : undefined}
           nonce={nonce}
           onCounts={setCounts}
           temps={temps}

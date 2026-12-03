@@ -81,7 +81,7 @@ No login (device-based); repo name `Weather`/visibility; AWS region us-east-2 as
 ### Open items
 - **Push alerts are off in the deployed app.** `VAPID_PUBLIC_KEY` is not set, because the public key was lost and `aws login` was not possible. When ready: sign in with `aws login`, derive the public key from the private key in SSM (print only the public half), run `gh variable set VAPID_PUBLIC_KEY --env production`, then `gh workflow run ci.yml --ref main`. Rotating the pair is the fallback; no subscriptions exist yet.
 - **Not tested on a real phone:** the Map, push delivery, offline mode (airplane-mode steps in `docs/offline.md`), the tappable forecast days, the one-line summary, the double-tap zoom fix and the black icon.
-- **In flight:** Map search (search a US city or ZIP on the Map, with an "Add to my cities" action): built and reviewed locally, review fixes in progress, then pushed as its own PR.
+- **Map search was removed** (2026-12-02): the Map starts on the selected saved city, zoomed out one level, and has no search box; add cities from the Cities tab.
 
 ### Not built, decide or schedule
 - **Map:** Rain/Snow/Wind/Alerts toggles (radar already shows rain and snow together), pinch zoom, component tests for the map screens.

@@ -1,13 +1,21 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { findPlaces } from './data';
-import { effectiveStatus, type SearchStatus } from './map/search';
 import { parseQuery } from './weather/validate';
 import type { Place } from './weather/types';
 
 export const SEARCH_DEBOUNCE_MS = 250;
 
-/** Debounced city/ZIP search, shared by Add city and the Map search. `enabled` false (offline) keeps it idle. */
+export type SearchStatus = 'idle' | 'loading' | 'done' | 'error';
+
+/** The status to show: results that were fetched for an older text count as still loading. */
+export function effectiveStatus(opts: { status: SearchStatus; settledFor: string | null; text: string; enabled: boolean }): SearchStatus {
+  if (!opts.enabled || !parseQuery(opts.text)) return 'idle';
+  if (opts.status === 'idle' || opts.settledFor !== opts.text) return 'loading';
+  return opts.status;
+}
+
+/** Debounced city/ZIP search, used by Add city. `enabled` false (offline) keeps it idle. */
 export function usePlaceSearch(text: string, enabled = true) {
   const [results, setResults] = useState<Place[]>([]);
   const [status, setStatus] = useState<SearchStatus>('idle');
