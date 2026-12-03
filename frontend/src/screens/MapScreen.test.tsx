@@ -74,6 +74,98 @@ describe('MapScreen', () => {
     expect(box.textContent).toContain('Rain runs from blue to red, snow is white to violet and pink is a wintry mix');
   });
 
+  it('shows the NWS warnings over the radar only after Alerts is switched on in the Layers panel, and explains them in the legend', () => {
+    data.cityStore.add({ name: 'Raleigh', state: 'NC', lat: 35.7721, lon: -78.6386 });
+    mount(<MapScreen />);
+
+    expect(box.querySelector('img.alerts')).toBeNull();
+    expect(box.querySelector('#layers-panel')).toBeNull();
+    const button = box.querySelector('button[aria-label="Layers"]') as HTMLButtonElement;
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    act(() => {
+      button.click();
+    });
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    const radar = box.querySelector('#layers-panel [aria-label="Radar"]') as HTMLButtonElement;
+    expect(radar.disabled).toBe(true);
+    expect(radar.getAttribute('aria-checked')).toBe('true');
+
+    const toggle = box.querySelector('#layers-panel [aria-label="Alerts"]') as HTMLButtonElement;
+    act(() => {
+      toggle.click();
+    });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    const tile = box.querySelector('img.alerts') as HTMLImageElement | null;
+    expect(tile?.getAttribute('src')).toContain('watch_warn_adv/MapServer/export');
+    expect(box.textContent).toContain('Areas under National Weather Service warnings, watches and advisories');
+
+    act(() => {
+      toggle.click();
+    });
+    expect(box.querySelector('img.alerts')).toBeNull();
+    expect(box.textContent).not.toContain('Areas under National Weather Service');
+  });
+
+  it('swaps in refreshed warnings tiles without removing the old ones, and says so when they cannot be loaded', () => {
+    data.cityStore.add({ name: 'Raleigh', state: 'NC', lat: 35.7721, lon: -78.6386 });
+    mount(<MapScreen />);
+    act(() => {
+      (box.querySelector('button[aria-label="Layers"]') as HTMLButtonElement).click();
+    });
+    act(() => {
+      (box.querySelector('#layers-panel [aria-label="Alerts"]') as HTMLButtonElement).click();
+    });
+
+    // Nothing is drawn until a tile has loaded; then it is shown and the loader goes away.
+    expect(box.querySelectorAll('img.alerts:not(.pre)')).toHaveLength(0);
+    const loaders = [...box.querySelectorAll('img.alerts.pre')];
+    expect(loaders.length).toBeGreaterThan(0);
+    const firstSrc = loaders[0]?.getAttribute('src');
+    act(() => {
+      loaders.forEach((img) => img.dispatchEvent(new Event('load')));
+    });
+    expect(box.querySelectorAll('img.alerts:not(.pre)')).toHaveLength(loaders.length);
+    expect(box.querySelectorAll('img.alerts.pre')).toHaveLength(0);
+
+    // Five minutes later the same tiles stay visible while the new images load behind them.
+    act(() => {
+      vi.advanceTimersByTime(5 * 60_000);
+    });
+    expect(box.querySelectorAll('img.alerts:not(.pre)')).toHaveLength(loaders.length);
+    const next = box.querySelector('img.alerts.pre');
+    expect(next?.getAttribute('src')).not.toBe(firstSrc);
+
+    // A failed refresh keeps the old tiles and warns that warnings may be missing.
+    expect(box.querySelector('.legrow[role="alert"]')).toBeNull();
+    act(() => {
+      next?.dispatchEvent(new Event('error'));
+    });
+    expect(box.querySelector('.legrow[role="alert"]')?.textContent).toContain('Warnings could not be loaded');
+    expect(box.querySelectorAll('img.alerts:not(.pre)')).toHaveLength(loaders.length);
+  });
+
+  it('closes the Layers panel with Escape or a tap outside it', () => {
+    mount(<MapScreen />);
+    const button = box.querySelector('button[aria-label="Layers"]') as HTMLButtonElement;
+    act(() => {
+      button.click();
+    });
+    expect(box.querySelector('#layers-panel')).not.toBeNull();
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    expect(box.querySelector('#layers-panel')).toBeNull();
+
+    act(() => {
+      button.click();
+    });
+    expect(box.querySelector('#layers-panel')).not.toBeNull();
+    act(() => {
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    });
+    expect(box.querySelector('#layers-panel')).toBeNull();
+  });
+
   it('switches saved cities, zooms, plays radar frames, and handles radar status transitions', () => {
     data.cityStore.add({ name: 'Raleigh', state: 'NC', lat: 35.7721, lon: -78.6386 });
     data.cityStore.add({ name: 'Austin', state: 'TX', lat: 30.2672, lon: -97.7431 });

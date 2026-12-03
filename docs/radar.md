@@ -25,3 +25,7 @@ The app is US-only. The Map tab shows radar over a dark basemap, both from free 
 ## Content Security Policy
 
 Allow only the tile hosts the Map tab uses, in `img-src` for raster tiles, plus the `blob:` scheme: `RadarTile` recolours weak echoes in a canvas and shows the result as a `blob:` image, and without `blob:` the browser blocks it (the plain tile shows instead, with only a console error). Add nothing else broader. Vector tiles would also need `connect-src`, which is another reason to stay with raster.
+
+## Warnings layer (Map, Layers button)
+- Source: the National Weather Service's watches, warnings and advisories map, `https://mapservices.weather.noaa.gov/eventdriven/rest/services/WWA/watch_warn_adv/MapServer/export` (layer 1 "WatchesWarnings"; layer 0 is "CurrentWarnings"). It is drawn as 256 px image tiles over the radar in NWS's own colours, refetched about every 5 minutes, and uses the same host the CSP already allows for radar (`img-src`).
+- Failure: a tile that cannot be loaded keeps the older image, and the legend says warnings may be missing, so an empty map is never read as "no warnings". The Alerts tab remains the place to check.

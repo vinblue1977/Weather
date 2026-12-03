@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { pan, toPixel, visibleTiles, zoomBy, type Size, type View } from './geo';
-import { baseUrl, radarUrl } from './radar';
+import { alertsUrl, baseUrl, radarUrl } from './radar';
+import { AlertsTile } from './AlertsTile';
 import { RadarTile } from './RadarTile';
 import type { TempGrid } from './temperature';
 
@@ -27,10 +28,15 @@ interface Props {
   onCounts: (c: TileCounts) => void;
   /** Air temperatures for rain-or-snow colours (see RadarTile). */
   temps?: TempGrid | null | 'pending';
+  /** Draw the NWS warnings layer over the radar; `alertsStamp` changes when its tiles should be fetched again. */
+  alerts?: boolean;
+  alertsStamp?: number;
+  /** Told when some warnings tiles could not be loaded, so the screen can say the map may be missing warnings. */
+  onAlertsFailed?: (failed: boolean) => void;
 }
 
 /** A small slippy map: dark base tiles with radar frames on top. Drag to pan, the buttons zoom. No map library. */
-export function TileMap({ view, onView, frames, current, marker, nonce, onCounts, temps }: Props) {
+export function TileMap({ view, onView, frames, current, marker, nonce, onCounts, temps, alerts = false, alertsStamp = 0, onAlertsFailed }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Size>({ w: 360, h: 420 });
   const drag = useRef<{ x: number; y: number } | null>(null);
@@ -59,6 +65,13 @@ export function TileMap({ view, onView, frames, current, marker, nonce, onCounts
   const total = urls.length;
 
   useEffect(() => onCounts({ loaded, failed, total }), [loaded, failed, total]);
+
+  // Warnings tiles: which urls failed (a later success clears it). Any failed tile on screen means warnings may be missing.
+  const [alertErr, setAlertErr] = useState<{ nonce: number; map: Record<string, boolean> }>({ nonce, map: {} });
+  const alertUrls = alerts ? tiles.map((t) => alertsUrl(t.z, t.x, t.y, alertsStamp)) : [];
+  const alertsFailed = alertUrls.some((u) => alertErr.nonce === nonce && alertErr.map[u]);
+  const markAlert = (url: string, bad: boolean) => setAlertErr((r) => ({ nonce, map: { ...(r.nonce === nonce ? r.map : {}), [url]: bad } }));
+  useEffect(() => onAlertsFailed?.(alertsFailed), [alertsFailed]);
 
   const onDown = (e: PointerEvent) => {
     drag.current = { x: e.clientX, y: e.clientY };
@@ -107,6 +120,12 @@ export function TileMap({ view, onView, frames, current, marker, nonce, onCounts
           </div>
         );
       })}
+      {alerts
+        ? tiles.map((t) => {
+            const url = alertsUrl(t.z, t.x, t.y, alertsStamp);
+            return <AlertsTile key={`w${t.z}/${t.x}/${t.y}-${nonce}`} url={url} left={t.left} top={t.top} onOk={() => markAlert(url, false)} onErr={() => markAlert(url, true)} />;
+          })
+        : null}
       {marker && pin ? (
         <div class="pin" style={{ left: `${pin.x}px`, top: `${pin.y}px` }}>
           <i />
