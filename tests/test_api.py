@@ -235,6 +235,52 @@ def test_deleting_a_device_frees_exactly_one_slot(table, device):
     assert table.get_item(Key={"PK": "STATS#devices", "SK": "COUNT"})["Item"]["n"] == 1
 
 
+def test_a_city_added_while_the_device_is_being_deleted_is_not_kept(table, device, monkeypatch):
+    profile = table.get_item(Key={"PK": device_pk(device), "SK": "PROFILE"})["Item"]
+    assert call("DELETE", "/device", device=device)[0] == 204
+    monkeypatch.setattr(api, "_profile", lambda pk: profile)  # the request had passed the check before the delete
+    assert call("POST", "/cities", city(), device)[0] == 409
+    assert table.query(KeyConditionExpression=Key("PK").eq(device_pk(device)))["Items"] == []
+
+
+def test_a_city_written_just_before_the_profile_goes_is_swept_up(table, device, monkeypatch):
+    forget = api._forget_alert_records
+
+    def add_meanwhile(t: Any, pk: str) -> None:
+        assert call("POST", "/cities", city(), device)[0] == 201
+        forget(t, pk)
+
+    monkeypatch.setattr(api, "_forget_alert_records", add_meanwhile)
+    assert call("DELETE", "/device", device=device)[0] == 204
+    assert table.query(KeyConditionExpression=Key("PK").eq(device_pk(device)))["Items"] == []
+
+
+def test_other_transaction_failures_are_not_reported_as_a_deleted_device(table, device, monkeypatch):
+    client = table.meta.client
+
+    def conflict(**kwargs: Any) -> None:
+        raise client.exceptions.TransactionCanceledException(
+            {"Error": {"Code": "TransactionCanceledException"}, "CancellationReasons": [{"Code": "TransactionConflict"}]},
+            "TransactWriteItems",
+        )
+
+    monkeypatch.setattr(client, "transact_write_items", conflict)
+    assert call("POST", "/cities", city(), device)[0] == 500
+
+
+def test_cities_are_deleted_before_the_alert_records(table, device, monkeypatch):
+    """Otherwise a poller run in between would see a watched city with no record, and send the warning again."""
+    call("POST", "/cities", city(), device)
+    seen: list[list[Any]] = []
+
+    def check(t: Any, pk: str) -> None:
+        seen.append(t.query(KeyConditionExpression=Key("PK").eq(pk) & Key("SK").begins_with("CITY#"))["Items"])
+
+    monkeypatch.setattr(api, "_forget_alert_records", check)
+    assert call("DELETE", "/device", device=device)[0] == 204
+    assert seen == [[]]
+
+
 # --- request bodies -----------------------------------------------------------------------------------------------------
 
 

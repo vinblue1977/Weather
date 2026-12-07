@@ -30,18 +30,21 @@ function deviceId(): string {
   return id;
 }
 
-let api: Api | null | undefined;
-/** The API client, or null when this build has no API address. Made on first use, so nothing is generated until needed. */
+let client: { id: string; api: Api } | undefined;
+/**
+ * The API client, or null when this build has no API address. Made on first use, so nothing is generated until needed,
+ * and made again when another window of the app has replaced or discarded the stored ID.
+ */
 export function getApi(): Api | null {
-  if (api === undefined) {
-    if (!config.apiOrigin) return (api = null);
+  if (!config.apiOrigin) return null;
+  if (!client || !stillCurrent(client.id)) {
     const id = deviceId();
-    api = createApi(fetch.bind(globalThis), config.apiOrigin, id, () => stillCurrent(id));
+    client = { id, api: createApi(fetch.bind(globalThis), config.apiOrigin, id, () => stillCurrent(id)) };
   }
-  return api;
+  return client.api;
 }
 
-/** False once another window of the app has deleted this ID's data: its requests must not register it again. */
+/** False once another window of the app has deleted this ID's data: it must not be used or registered again. */
 function stillCurrent(id: string): boolean {
   try {
     const saved = browserStorage()?.getItem(DEVICE_KEY);
@@ -114,26 +117,52 @@ function keepAlive(a: Api): void {
   sync.now();
 }
 
+let deletingNow = false;
+const deletionWatchers = new Set<() => void>();
+/** Whether "Delete my data" is running, so that no screen offers another alert action meanwhile. */
+export const deletion = {
+  get: () => deletingNow,
+  subscribe(fn: () => void): () => void {
+    deletionWatchers.add(fn);
+    return () => deletionWatchers.delete(fn);
+  },
+};
+function setDeleting(value: boolean): void {
+  deletingNow = value;
+  deletionWatchers.forEach((fn) => fn());
+}
+
 /**
  * "Delete my data": the server first, and only once it confirms, alerts off, the device ID discarded and the push
  * subscription dropped. Saved cities stay on this device. Throws when deletion is not confirmed.
  */
 export async function deleteMyData(): Promise<void> {
-  const a = getApi();
-  if (!a) throw new Error('There is no alert service in this build');
+  setDeleting(true);
+  try {
+    await erase();
+  } finally {
+    setDeleting(false);
+  }
+}
+
+async function erase(): Promise<void> {
+  const a = getApi(); // built from the ID stored now, which another window may have changed
+  if (!a || !client) throw new Error('There is no alert service in this build');
+  const { id } = client;
   try {
     await a.forget();
   } catch (e) {
     keepAlive(a); // alerts still show as on, so put back whatever a half-finished delete removed
     throw e;
   }
+  client = undefined; // a new ID, if alerts are turned on again
+  if (!stillCurrent(id)) return; // another window has started over meanwhile: leave its ID and subscription alone
   pushFlag.set(false);
   try {
     browserStorage()?.setItem(DEVICE_KEY, '');
   } catch {
     // Storage blocked: the ID then only lasted for this session anyway.
   }
-  api = undefined; // a new ID, if alerts are turned on again
   try {
     const sub = await (await browser.registration()).pushManager.getSubscription();
     await sub?.unsubscribe();

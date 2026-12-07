@@ -421,6 +421,8 @@ def test_roles_are_least_privilege() -> None:
     on_index = [s for s in statements if "/index/ByKind" in json.dumps(s["Resource"])]
     assert len(on_index) == 2
     assert [s["Action"] for s in on_index].count("dynamodb:Query") == 1
+    # Only the API checks a condition on another item (a city is written only while its device exists).
+    assert sum("dynamodb:ConditionCheckItem" in s["Action"] for s in statements) == 1
 
 
 def test_index_name_matches_the_backend() -> None:

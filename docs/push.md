@@ -25,8 +25,8 @@ Only after the server confirms does the app turn alerts off, discard the device 
 Limits:
 
 - Sign-up abuse counters (a count per day, and per SHA-256 of the source IP address) are not linked to a device and are not deleted; they expire after 3 days.
-- If the alert poller is mid-run, or an alert record was written a moment earlier, the device's hash can reappear or be missed in that record. The next poller run (within a minute) removes it.
-- Another window of the app that was already open does not register the deleted ID again by itself; reload it before using alerts there.
+- If the alert poller is mid-run, or an alert record was written a moment earlier, the device's hash can reappear or be missed in that record. A later poller run removes it, normally the next one; if that write fails it is tried again on following runs while the record is listed. Alert records expire a day after the alert ends in any case.
+- Other open windows of the app follow along once the deletion is confirmed: they show alerts as off and do not use the deleted ID again. While it is still running their controls are not locked, so using alerts in a second window at that very moment can register the old ID once more.
 
 On iPhone and iPad, web push works only for an app added to the Home Screen and opened from there; the screens say so.
 

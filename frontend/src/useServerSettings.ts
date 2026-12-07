@@ -18,8 +18,9 @@ export function useServerSettings(on: boolean) {
   useEffect(() => {
     setSettings(null);
     setProblem('');
+    if (!on) return; // asking for the client makes a device ID, which must not happen with alerts off
     const api = getApi();
-    if (!on || !api) return;
+    if (!api) return;
     let live = true;
     api.getSettings().then(
       (s) => live && setSettings(s),

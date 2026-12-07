@@ -7,7 +7,7 @@ import { OfflineNotice } from '../components/OfflineNotice';
 import { Segmented, Switch } from '../components/Switch';
 import { cityStore } from '../data';
 import type { MinSeverity } from '../api';
-import { useActiveAlerts, useCities, useOnline } from '../hooks';
+import { useActiveAlerts, useCities, useDeleting, useOnline } from '../hooks';
 import { alertsOfflineText } from '../offlineCache';
 import { canDeleteData, deleteMyData, explain } from '../runtime';
 import { UNAVAILABLE_TEXT, useAlertToggle, type AlertToggle } from '../useAlertToggle';
@@ -54,7 +54,7 @@ function alertSummary(on: boolean, level: MinSeverity | undefined): string {
   return text ? `On · ${text}` : 'On';
 }
 
-function EnableCard({ t, online }: { t: AlertToggle; online: boolean }) {
+function EnableCard({ t, online, deleting }: { t: AlertToggle; online: boolean; deleting: boolean }) {
   if (t.on) return null;
   return (
     <section class="card enable">
@@ -62,7 +62,7 @@ function EnableCard({ t, online }: { t: AlertToggle; online: boolean }) {
       <p class="plain">Get a notification when the National Weather Service issues a warning for one of your saved cities, and again if it is upgraded or ends.</p>
       {t.availability === 'ready' ? (
         <>
-          <button type="button" class="btn" disabled={t.busy || !online} onClick={() => void t.enable()}>{t.busy ? 'Turning on…' : 'Enable alerts'}</button>
+          <button type="button" class="btn" disabled={t.busy || deleting || !online} onClick={() => void t.enable()}>{t.busy ? 'Turning on…' : 'Enable alerts'}</button>
           {!online ? <p class="muted">Turning on alerts needs a connection.</p> : null}
         </>
       ) : (
@@ -76,13 +76,13 @@ function EnableCard({ t, online }: { t: AlertToggle; online: boolean }) {
 const DATA_SUMMARY = { idle: 'Delete from server', confirm: 'Confirm deletion', busy: 'Deleting…', done: 'Deleted', failed: 'Not confirmed' };
 
 /** "Delete my data". Usable with alerts off too, since the server keeps a device's data for a while after that. */
-function DataCard({ t, online }: { t: AlertToggle; online: boolean }) {
+function DataCard({ t, online, deleting }: { t: AlertToggle; online: boolean; deleting: boolean }) {
   const [step, setStep] = useState<keyof typeof DATA_SUMMARY>('idle');
   const [problem, setProblem] = useState('');
-  // Turning alerts on again stores data again, so "Deleted" is no longer true.
+  // Turning alerts on again stores data again, even if it then fails, so "Deleted" is no longer true.
   useEffect(() => {
-    if (t.on) setStep((s) => (s === 'done' ? 'idle' : s));
-  }, [t.on]);
+    if (t.on || t.busy) setStep((s) => (s === 'done' ? 'idle' : s));
+  }, [t.on, t.busy]);
 
   const remove = async () => {
     setStep('busy');
@@ -104,7 +104,7 @@ function DataCard({ t, online }: { t: AlertToggle; online: boolean }) {
         <div role="group" aria-label="Confirm deletion">
           <p class="warn">Delete this device’s data from the alert service? Severe weather alerts will turn off, and you will not be warned until you turn them on again. Your saved cities stay on this device.</p>
           <div class="btnrow">
-            <button type="button" class="btn danger" disabled={step === 'busy' || t.busy || !online} onClick={() => void remove()}>{step === 'busy' ? 'Deleting…' : 'Delete data'}</button>
+            <button type="button" class="btn danger" disabled={step === 'busy' || t.busy || deleting || !online} onClick={() => void remove()}>{step === 'busy' ? 'Deleting…' : 'Delete data'}</button>
             <button type="button" class="btn" disabled={step === 'busy'} onClick={() => setStep('idle')}>Cancel</button>
           </div>
         </div>
@@ -112,7 +112,7 @@ function DataCard({ t, online }: { t: AlertToggle; online: boolean }) {
         <>
           <p class="note">For alerts, the service keeps this device’s alert settings, push subscription, alert cities and which alerts were sent to it. Unused data expires after 90 days.</p>
           {step === 'failed' ? <p class="problem" role="alert">Could not confirm that your data was deleted. {problem}</p> : null}
-          <button type="button" class="btn danger" disabled={t.busy || !online} onClick={() => setStep('confirm')}>Delete my data</button>
+          <button type="button" class="btn danger" disabled={t.busy || deleting || !online} onClick={() => setStep('confirm')}>Delete my data</button>
         </>
       )}
       {!online && step !== 'done' ? <p class="note">Deleting needs a connection.</p> : null}
@@ -124,6 +124,7 @@ export function Alerts() {
   const { cities } = useCities();
   const { byCity, failed, checkedAt, retry } = useActiveAlerts(cities);
   const online = useOnline();
+  const deleting = useDeleting();
   const t = useAlertToggle();
   const s = useServerSettings(t.on);
   const now = Date.now();
@@ -135,7 +136,7 @@ export function Alerts() {
   return (
     <>
       <Header left={<a class="ib" href="#/" aria-label="Back to Today">‹</a>} title="Alerts" sub={cities.length ? `${cities.length} saved ${cities.length === 1 ? 'city' : 'cities'}` : undefined} />
-      <EnableCard t={t} online={online} />
+      <EnableCard t={t} online={online} deleting={deleting} />
       {cities.length === 0 ? <p class="hint">Save a city to see its alerts.</p> : null}
       {urgent.length > 0 ? <div class="sh">Active now</div> : null}
       {urgent.map((g) => <AlertCard g={g} now={now} />)}
@@ -166,14 +167,14 @@ export function Alerts() {
             Severe weather alerts
             <small>Push notifications on this device</small>
           </div>
-          <Switch on={t.on} label="Severe weather alerts" disabled={!online || t.busy} onChange={(next) => void (next ? t.enable() : t.disable())} />
+          <Switch on={t.on} label="Severe weather alerts" disabled={!online || t.busy || deleting} onChange={(next) => void (next ? t.enable() : t.disable())} />
         </div>
         <p class="note">Alert me for</p>
         <Segmented
           value={s.settings?.minSeverity ?? 'Severe'}
           options={LEVELS}
           label="Lowest severity to alert for"
-          disabled={!s.settings || !online}
+          disabled={!s.settings || !online || deleting}
           onChange={(minSeverity) => void s.change({ minSeverity })}
         />
         <div class="set">
@@ -181,25 +182,25 @@ export function Alerts() {
             All-clear messages
             <small>Tell me when a warning ends</small>
           </div>
-          <Switch on={s.settings?.allClear ?? true} label="All-clear messages" disabled={!s.settings || !online} onChange={(allClear) => void s.change({ allClear })} />
+          <Switch on={s.settings?.allClear ?? true} label="All-clear messages" disabled={!s.settings || !online || deleting} onChange={(allClear) => void s.change({ allClear })} />
         </div>
         <div class="set">
           <div>
             Send a test notification
             <small>{!online ? 'Needs a connection' : s.testNote || 'Check that this device receives alerts'}</small>
           </div>
-          <button type="button" class="mini pill-btn" disabled={!online} onClick={() => void s.sendTest()}>Send</button>
+          <button type="button" class="mini pill-btn" disabled={!online || deleting} onClick={() => void s.sendTest()}>Send</button>
         </div>
         <p class="note">Only severe weather: warnings, upgrades, updates and all-clear messages.</p>
       </Collapsible>
-      {canDeleteData() ? <DataCard t={t} online={online} /> : null}
+      {canDeleteData() ? <DataCard t={t} online={online} deleting={deleting} /> : null}
 
       {cities.length > 0 ? (
         <Collapsible title="Alerts by city" summary={t.on ? `${cities.filter((c) => c.alerts).length} of ${cities.length} on` : 'Apply once alerts are on'} dimmed={!t.on}>
           {cities.map((c) => (
             <div class="set">
               <div>{cityLabel(c)}</div>
-              <Switch on={c.alerts} label={`Alerts for ${cityLabel(c)}`} onChange={(next) => cityStore.setAlerts(c.id, next)} />
+              <Switch on={c.alerts} label={`Alerts for ${cityLabel(c)}`} disabled={deleting} onChange={(next) => cityStore.setAlerts(c.id, next)} />
             </div>
           ))}
           {!t.on ? <p class="note">These apply once alerts are on.</p> : null}

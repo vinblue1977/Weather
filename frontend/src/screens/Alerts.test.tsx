@@ -371,6 +371,38 @@ describe('Delete my data', () => {
     expect(box.textContent).toContain('Your data was deleted');
   });
 
+  it('locks the other alert controls while deleting', async () => {
+    vi.spyOn(runtime.deletion, 'get').mockReturnValue(true);
+    setup(true);
+    await flush();
+    openSection('Alert settings');
+    openSection('Alerts by city');
+    const switches = [...box.querySelectorAll<HTMLButtonElement>('button[role="switch"], [role="radiogroup"] button')];
+    expect(switches.length).toBeGreaterThan(3);
+    expect(switches.every((b) => b.disabled)).toBe(true);
+    expect(button('Send')?.disabled).toBe(true);
+    expect(button('Delete my data')?.disabled).toBe(true);
+  });
+
+  it('drops "Deleted" as soon as an attempt to turn alerts on starts, even one that fails', async () => {
+    setup(false);
+    await tap('Delete my data');
+    await tap('Delete data');
+    expect(box.textContent).toContain('Your data was deleted');
+    mockToggle({ on: false, busy: true });
+    mount(<Alerts />);
+    await flush();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(box.textContent).not.toContain('Your data was deleted');
+  });
+
+  it('makes no device ID while alerts are off', async () => {
+    setup(false);
+    await flush();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(runtime.getApi).not.toHaveBeenCalled();
+  });
+
   it('cannot be started offline', () => {
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
     setup(false);

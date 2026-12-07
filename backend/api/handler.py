@@ -312,17 +312,24 @@ def _forget_alert_records(table: Any, pk: str) -> None:
         kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
 
 
-def delete_device(pk: str, profile: dict[str, Any], event: dict[str, Any], now: int) -> tuple[int, Any]:
-    table = _table()
-    _forget_alert_records(table, pk)
-    keys = table.query(KeyConditionExpression=Key("PK").eq(pk), ProjectionExpression="PK, SK", ConsistentRead=True)["Items"]
+def _delete_cities(table: Any, pk: str) -> None:
+    mine = Key("PK").eq(pk) & Key("SK").begins_with("CITY#")
+    keys = table.query(KeyConditionExpression=mine, ProjectionExpression="PK, SK", ConsistentRead=True)["Items"]
     with table.batch_writer() as batch:
         for key in keys:
-            if key["SK"] != "PROFILE":
-                batch.delete_item(Key=key)
-    # The profile goes last: if anything above fails the device is still known, so asking again finishes the job.
+            batch.delete_item(Key=key)
+
+
+def delete_device(pk: str, profile: dict[str, Any], event: dict[str, Any], now: int) -> tuple[int, Any]:
+    table = _table()
+    # Cities first: without them the poller no longer counts this device, so removing it from the alert records cannot
+    # make it send an open warning again. The profile goes last: if anything before it fails, the device is still known
+    # and asking again finishes the job.
+    _delete_cities(table, pk)
+    _forget_alert_records(table, pk)
     if table.delete_item(Key={"PK": pk, "SK": "PROFILE"}, ReturnValues="ALL_OLD").get("Attributes"):
         _release(table, DEVICES_COUNTER)
+    _delete_cities(table, pk)  # one added meanwhile; with the profile gone, no more can be
     return 204, None
 
 
@@ -455,8 +462,31 @@ def add_city(pk: str, profile: dict[str, Any], event: dict[str, Any], now: int) 
     }
     if alerts:
         item |= {"gsi1pk": KIND_CITIES, "gsi1sk": f"{pk}#CITY#{cid}"}
-    table.put_item(Item=item)
+    _put_if_registered(table, item)
     return 201, _city(item)
+
+
+def _put_if_registered(table: Any, item: dict[str, Any]) -> None:
+    """Writes the item only while the device still exists, so a request that overlaps "Delete my data" leaves nothing."""
+    client = table.meta.client
+    try:
+        client.transact_write_items(
+            TransactItems=[
+                {
+                    "ConditionCheck": {
+                        "TableName": table.name,
+                        "Key": {"PK": item["PK"], "SK": "PROFILE"},
+                        "ConditionExpression": "attribute_exists(PK)",
+                    }
+                },
+                {"Put": {"TableName": table.name, "Item": item}},
+            ]
+        )
+    except client.exceptions.TransactionCanceledException as exc:
+        if exc.response.get("CancellationReasons", [{}])[0].get("Code") != "ConditionalCheckFailed":
+            raise
+        # Not 403: the app answers that by registering the device again.
+        raise HttpError(409, "This device's data was deleted") from None
 
 
 def patch_city(pk: str, profile: dict[str, Any], event: dict[str, Any], now: int, cid: str) -> tuple[int, Any]:
