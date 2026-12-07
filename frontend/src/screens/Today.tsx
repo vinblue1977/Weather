@@ -48,7 +48,7 @@ function CityToday({ city }: { city: City }) {
   const online = useOnline();
   return (
     <>
-      <Header title={city.name} sub={f ? `Updated ${updated(f.fetchedAt)}${f.source === 'nws' ? ' · From NWS' : ''}${stale[city.id] ? " · Couldn't refresh" : ''}` : undefined} right={<Plus />} />
+      <Header title={city.name} sub={f ? `Updated ${updated(f.fetchedAt)}${f.source === 'nws' ? ' · From NWS' : ''}${stale[city.id] ? " · Couldn't refresh" : ''}${f.currentIsForecast ? ' · Showing forecast' : ''}` : undefined} right={<Plus />} />
       {f && stale[city.id] ? (
         <OfflineNotice text={offlineText(online, f.fetchedAt, Date.now())} />
       ) : alerts.failed ? (

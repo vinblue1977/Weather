@@ -207,5 +207,6 @@ describe('Today', () => {
     expect(first?.textContent).toContain('54°');
     expect(box.querySelector('.now .t')?.textContent).toContain('54°F');
     expect(box.querySelectorAll('.hours .hr')).toHaveLength(9);
+    expect(box.querySelector('.top small')?.textContent).toContain('Showing forecast');
   });
 });

@@ -44,8 +44,8 @@ export function upToDate(f: Forecast, now: number): Forecast {
   const days = f.days.filter((d) => d.date >= nowHour.slice(0, 10));
   const first = hours[0];
   if (!first || days.length === 0) return f;
-  const current: Current =
-    now - f.fetchedAt <= FRESH_MS || f.current.time.slice(0, 13) >= nowHour.slice(0, 13)
+  const fresh = now - f.fetchedAt <= FRESH_MS || f.current.time.slice(0, 13) >= nowHour.slice(0, 13);
+  const current: Current = fresh
       ? f.current
       : {
           time: first.time,
@@ -58,5 +58,5 @@ export function upToDate(f: Forecast, now: number): Forecast {
           gust: first.gust,
           dir: first.dir,
         };
-  return { ...f, current, hours, days };
+  return { ...f, current, hours, days, currentIsForecast: !fresh };
 }
