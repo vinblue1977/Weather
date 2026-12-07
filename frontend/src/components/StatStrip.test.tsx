@@ -28,6 +28,22 @@ const current: Current = { time: '2026-11-30T00:00', temp: 50, feels: 50, humidi
 
 const day = (change: (i: number) => Partial<Hour> = () => ({})) => Array.from({ length: 24 }, (_, i) => hour(i, change(i)));
 
+/** The figures in a card's row, by its label. */
+const row = (box: Element, label: string) => {
+  const found = [...box.querySelectorAll('.orow')].find((r) => r.querySelector('.ol')?.textContent === label);
+  return [...(found?.querySelectorAll('span:not(.ol)') ?? [])].map((c) => c.textContent);
+};
+
+/** The strip with one tile tapped: 0 rain, 1 wind, 2 humidity, 3 snow. */
+const opened = (tile: number, hours: Hour[], reading: Current = current) => {
+  const box = document.createElement('div');
+  act(() => {
+    render(<StatStrip tiles={tiles(reading, hours)} hours={hours} current={reading} />, box);
+  });
+  act(() => box.querySelectorAll<HTMLButtonElement>('button.stat')[tile]?.click());
+  return box;
+};
+
 describe('StatStrip', () => {
   it('opens Rain or Wind below the tiles, one at a time, and closes on a second tap', () => {
     const hours = day();
@@ -65,14 +81,13 @@ describe('StatStrip', () => {
     act(() => humidity?.click());
     expect(region()?.getAttribute('aria-label')).toBe('Humidity details');
     expect(region()?.querySelector('a')).toBeNull();
-    expect([...(region()?.querySelectorAll('.dews span') ?? [])].map((s) => s.textContent)).toEqual(['40°', '40°', '40°', '40°']);
-    expect(region()?.textContent).toContain('Dew point range40°');
+    expect(row(box, 'Dew pt')).toEqual(Array(8).fill('40°'));
 
     act(() => snow?.click());
     expect(region()?.getAttribute('aria-label')).toBe('Snow details');
     expect(region()?.querySelector('a')?.getAttribute('href')).toBe('#/map');
-    expect(region()?.textContent).toContain('tallest bar 0.3 in');
-    expect(region()?.textContent).toContain('Snow starts5 AM');
+    expect(row(box, 'Inches')).toEqual(['–', '0.3', '–', '–', '–', '–', '–', '–']);
+    expect(region()?.querySelector('.ototal')?.textContent).toBe('Total, next 24 hours 0.3 in');
   });
 
   it('closes the Snow card when a refresh drops the snow, and leaves it closed when the snow returns', () => {
@@ -96,6 +111,67 @@ describe('StatStrip', () => {
   });
 });
 
+describe('card columns', () => {
+  const times = ['Now', '3a', '6a', '9a', '12p', '3p', '6p', '9p'];
+
+  it('shows the most wind and gust in each three hours, with the direction of the strongest', () => {
+    const hours = day((i) => (i === 4 ? { wind: 18, gust: 31, dir: 315 } : {}));
+    const box = opened(1, hours, { ...current, gust: 42 });
+    expect(row(box, 'Wind').slice(0, 2)).toEqual(['5', '18']);
+    // The first column counts the current reading, so it never shows less than the tile.
+    expect(row(box, 'Gusts').slice(0, 2)).toEqual(['42', '31']);
+    expect(row(box, 'From').slice(0, 2)).toEqual(['N', 'NW']);
+    expect([...box.querySelectorAll('.orow.when span:not(.ol)')].map((c) => c.textContent)).toEqual(times);
+    expect(box.querySelector('.ogw')?.getAttribute('aria-hidden')).toBe('true');
+    expect(box.querySelectorAll('.sronly li')[1]?.textContent).toBe('3 AM: wind 18 mph, gusts 31 mph, from NW');
+    expect(box.querySelector('.sts')).toBeNull();
+  });
+
+  it('adds up rain, and never shows a little as none', () => {
+    const amounts: Record<number, number> = { 0: 0.1, 1: 0.05, 3: 0.002, 6: 0.01, 9: 1.2 };
+    const box = opened(0, day((i) => ({ pop: i, rain: amounts[i] ?? 0 })));
+    expect(row(box, 'Chance').slice(0, 3)).toEqual(['2%', '5%', '8%']);
+    expect(row(box, 'Inches')).toEqual(['.15', '<.01', '.01', '1.2', '–', '–', '–', '–']);
+    expect(box.querySelector('.ototal')?.textContent).toBe('Total, next 24 hours 1.4 in');
+    expect(box.querySelectorAll('.sronly li')[1]?.textContent).toBe('3 AM: chance 5%, rain under 0.01 inches');
+  });
+
+  it('totals a tiny amount as under 0.01, and rain with no amount as a trace', () => {
+    expect(opened(0, day((i) => (i === 0 ? { rain: 0.003 } : {}))).querySelector('.ototal b')?.textContent).toBe('<0.01 in');
+    expect(opened(0, day((i) => (i === 0 ? { code: 61 } : {}))).querySelector('.ototal b')?.textContent).toBe('Trace');
+    expect(opened(0, day()).querySelector('.ototal b')?.textContent).toBe('None');
+  });
+
+  it('copes with a short forecast without amounts, as the NWS backup sends', () => {
+    const box = opened(0, day(() => ({ rain: null, pop: null, snow: null })).slice(0, 7));
+    expect(row(box, 'Chance')).toEqual(['–', '–', '–']);
+    expect(row(box, 'Inches')).toEqual(['–', '–', '–']);
+    expect(box.querySelector('.ototal')?.textContent).toBe('Total, next 7 hours –');
+    expect(box.querySelector('.sronly li')?.textContent).toBe('Now: chance unknown, rain unknown');
+  });
+
+  it('pairs each humidity with the dew point of that same hour', () => {
+    const box = opened(2, day((i) => (i === 4 ? { humidity: 90, dew: 47 } : {})));
+    expect(row(box, 'Humidity').slice(0, 2)).toEqual(['69%', '90%']);
+    expect(row(box, 'Dew pt').slice(0, 2)).toEqual(['40°', '47°']);
+    expect(box.querySelector('.olink')).toBeNull();
+    expect(box.querySelector('.ototal')).toBeNull();
+  });
+
+  it('sums snow, and keeps a total too small for any hour readable', () => {
+    const light = opened(3, day(() => ({ snow: 0.007 })));
+    expect(light.querySelector('.otitle')?.textContent).toBe('Light snow expected');
+    expect(light.querySelectorAll('button.stat')[3]?.textContent).toContain('Light');
+    expect(row(light, 'Inches')).toEqual(Array(8).fill('.02'));
+    expect(light.querySelector<HTMLElement>('.f-snow')?.style.height).toBe('100%');
+
+    const trace = opened(3, day(() => ({ snow: 0.002 })));
+    expect(trace.querySelector('.otitle')?.textContent).toBe('Only a trace of snow forecast');
+    expect(trace.querySelectorAll('button.stat')[3]?.textContent).toContain('Trace');
+    expect(row(trace, 'Inches')).toEqual(Array(8).fill('<.01'));
+  });
+});
+
 describe('humidityOutlook', () => {
   const damp = { temp: 36, dew: 33, humidity: 90 };
   const dry = { temp: 32, dew: 12, humidity: 45 };
@@ -104,38 +180,19 @@ describe('humidityOutlook', () => {
   it('names the change to dry air, with the hour it happens', () => {
     const o = humidityOutlook(day((i) => (i < 15 ? damp : dry)), now);
     expect(o.title).toBe('Damp now, dry air by 3 PM');
-    expect(o.comfort).toBe('The air is nearly saturated, so wet things dry slowly.');
-    expect(o.most?.time).toBe('2026-11-30T01:00');
-    expect(o.least?.time).toBe('2026-11-30T15:00');
-    expect(o.dewRange).toEqual({ min: 12, max: 33 });
-    // "Now" is the reading on the tile, not the hour's forecast.
-    expect(o.hours[0]?.humidity).toBe(89);
+    expect(o.blocks[5]).toEqual({ time: '2026-11-30T15:00', humidity: 45, dew: 12 });
   });
 
   it('judges "now" from the current reading alone, as the tile does', () => {
     // The hour's forecast says saturated; the reading says 36 degrees and 55%.
     const hours = day(() => damp);
     const reading = { ...current, temp: 36, humidity: 55 };
-    const o = humidityOutlook(hours, reading);
-    expect(o.comfort).toBe('Dry air can leave skin and lips feeling dry.');
-    expect(Math.round(o.hours[0]?.dew ?? 0)).toBe(21);
+    expect(humidityOutlook(hours, reading).title).toBe('Dry air now, damp by 1 AM');
     expect(tiles(reading, hours).dew).toBe(21);
     // Without a current humidity, the whole of "now" comes from the hour.
-    const forecast = humidityOutlook(hours, { ...current, temp: 60, humidity: null });
-    expect(forecast.comfort).toBe('The air is nearly saturated, so wet things dry slowly.');
-    expect(tiles({ ...current, humidity: null }, hours).dew).toBe(33);
-  });
-
-  it('calls the current reading "Now" in the stats', () => {
-    const hours = day(() => damp);
-    const box = document.createElement('div');
-    const reading = { ...current, temp: 36, humidity: 99 };
-    act(() => {
-      render(<StatStrip tiles={tiles(reading, hours)} hours={hours} current={reading} />, box);
-    });
-    act(() => box.querySelectorAll<HTMLButtonElement>('button.stat')[2]?.click());
-    expect(box.textContent).toContain('Most humidNow · 99%');
-    expect(box.textContent).toContain('Least humid1 AM · 90%');
+    const forecast = { ...current, temp: 60, humidity: null };
+    expect(humidityOutlook(hours, forecast).title).toBe('Damp for the next 24 hours');
+    expect(tiles(forecast, hours).dew).toBe(33);
   });
 
   it('does not announce a change that does not last', () => {
@@ -155,76 +212,36 @@ describe('humidityOutlook', () => {
     expect(air(44, 30)).toBe('Moderate moisture');
   });
 
-  it('makes no comfort claim without a dew point, and shows nothing it does not have', () => {
+  it('makes no claim about the air without a dew point', () => {
     const o = humidityOutlook(day(() => ({ dew: null })), { ...current, humidity: null });
     expect(o.title).toBe('Humidity up to 50%');
-    expect(o.comfort).toBeNull();
-    expect(o.dewRange).toBeNull();
     const none = humidityOutlook(day(() => ({ dew: null, humidity: null })), { ...current, humidity: null });
     expect(none.title).toBe('No humidity forecast to show');
-    expect(none.most).toBeNull();
-    expect(none.least).toBeNull();
+    expect(none.blocks[0]).toEqual({ time: '2026-11-30T00:00', humidity: null, dew: null });
   });
 });
 
 describe('snowOutlook', () => {
-  it('says when later snow starts and stops, and which hour is snowiest', () => {
-    const s = snowOutlook(day((i) => (i >= 5 && i < 9 ? { snow: i === 7 ? 0.6 : 0.2 } : {})), 1.2);
-    expect(s.title).toBe('Snow from 5 AM until 9 AM');
-    expect(s.change).toEqual({ label: 'Snow starts', time: '2026-11-30T05:00' });
-    expect(s.snowiest?.time).toBe('2026-11-30T07:00');
+  it('says when later snow starts and stops', () => {
+    expect(snowOutlook(day((i) => (i >= 5 && i < 9 ? { snow: 0.2 } : {}))).title).toBe('Snow from 5 AM until 9 AM');
   });
 
   it('says when current snow ends, and that more follows', () => {
-    const s = snowOutlook(day((i) => (i < 2 || i === 10 ? { snow: 0.2 } : {})), 0.6);
-    expect(s.title).toBe('Snow until 2 AM, more later');
-    expect(s.change?.label).toBe('Snow ends');
+    expect(snowOutlook(day((i) => (i < 2 || i === 10 ? { snow: 0.2 } : {}))).title).toBe('Snow until 2 AM, more later');
   });
 
   it('gives no end time to snow that lasts past the 24 hours shown', () => {
-    const long = (from: number) => snowOutlook(Array.from({ length: 48 }, (_, i) => hour(i % 24, i >= from ? { snow: 0.1 } : {})), 1);
+    const long = (from: number) => snowOutlook(Array.from({ length: 48 }, (_, i) => hour(i % 24, i >= from ? { snow: 0.1 } : {})));
     expect(long(0).title).toBe('Snow all day');
-    expect(long(0).change).toBeNull();
+    expect(long(0).total).toBe(2.4);
     expect(long(20).title).toBe('Snow from 8 PM');
-  });
-
-  it('calls it a trace only when the total is tiny, and draws the bars either way', () => {
-    const show = (snow: number) => {
-      const hours = day(() => ({ snow }));
-      const box = document.createElement('div');
-      act(() => {
-        render(<StatStrip tiles={tiles(current, hours)} hours={hours} current={current} />, box);
-      });
-      act(() => box.querySelectorAll<HTMLButtonElement>('button.stat')[3]?.click());
-      return box;
-    };
-    const light = show(0.007);
-    expect(light.querySelector('.otitle')?.textContent).toBe('Light snow expected');
-    expect(light.querySelectorAll('button.stat')[3]?.textContent).toContain('Light');
-    expect(light.querySelector<HTMLElement>('.bar.flake')?.style.height).toBe('100%');
-    expect(light.textContent).toContain('tallest bar under 0.01 in');
-    // No hour counts as snowy, so none is named.
-    expect(light.textContent).toContain('Snowiest hour–');
-
-    const trace = show(0.002);
-    expect(trace.querySelector('.otitle')?.textContent).toBe('Only a trace of snow forecast');
-    expect(trace.querySelectorAll('button.stat')[3]?.textContent).toContain('Trace');
-    expect(trace.querySelector<HTMLElement>('.bar.flake')?.style.height).toBe('100%');
   });
 });
 
 describe('rainOutlook', () => {
-  it('says when the current rain ends and which hour is wettest', () => {
-    const r = rainOutlook(day((i) => (i < 3 ? { pop: 90, rain: i === 1 ? 0.2 : 0.05 } : {})));
-    expect(r.title).toBe('Rain until 3 AM');
-    expect(r.change).toEqual({ label: 'Rain ends', time: '2026-11-30T03:00' });
-    expect(r.wettest?.time).toBe('2026-11-30T01:00');
-  });
-
-  it('says when later rain starts', () => {
-    const r = rainOutlook(day((i) => (i === 5 ? { pop: 60, rain: 0.1 } : {})));
-    expect(r.title).toBe('Rain from 5 AM');
-    expect(r.change?.label).toBe('Rain starts');
+  it('says when the current rain ends, or when later rain starts', () => {
+    expect(rainOutlook(day((i) => (i < 3 ? { pop: 90, rain: 0.05 } : {}))).title).toBe('Rain until 3 AM');
+    expect(rainOutlook(day((i) => (i === 5 ? { pop: 60, rain: 0.1 } : {}))).title).toBe('Rain from 5 AM');
   });
 
   it('names the snow when only snow is coming', () => {
@@ -233,9 +250,7 @@ describe('rainOutlook', () => {
 
   it('gives no end time to rain that lasts past the 24 hours shown', () => {
     const hours = Array.from({ length: 48 }, (_, i) => hour(i % 24, { pop: 90, rain: 0.1 }));
-    const r = rainOutlook(hours);
-    expect(r.title).toBe('Rain all day');
-    expect(r.change).toBeNull();
+    expect(rainOutlook(hours).title).toBe('Rain all day');
   });
 
   it('does not call a chance of rain dry, and does not call unknown data dry', () => {
@@ -246,16 +261,13 @@ describe('rainOutlook', () => {
 });
 
 describe('windOutlook', () => {
-  it("counts the current reading, so it never shows less than the tile", () => {
-    const w = windOutlook(day(), { ...current, gust: 42 });
-    expect(w.title).toBe('Gusts up to 42 mph now');
-    expect(w.gust).toBe(42);
+  it('counts the current reading in the title', () => {
+    expect(windOutlook(day(), { ...current, gust: 42 }).title).toBe('Gusts up to 42 mph now');
   });
 
-  it('names the top gust, its hour and the direction of the strongest wind', () => {
-    const w = windOutlook(day((i) => (i === 7 ? { wind: 18, gust: 31, dir: 315 } : {})), current);
+  it('names the top gust and its hour, and scales the bars to it', () => {
+    const w = windOutlook(day((i) => (i === 7 ? { wind: 18, gust: 31 } : {})), current);
     expect(w.title).toBe('Gusts up to 31 mph around 7 AM');
-    expect(w.from).toBe('NW');
     expect(w.scale).toBe(31);
   });
 

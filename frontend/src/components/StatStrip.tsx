@@ -4,46 +4,95 @@ import { useEffect, useState } from 'preact/hooks';
 import { humidityOutlook, rainOutlook, snowOutlook, windOutlook } from '../weather/outlook';
 import { fmtAmount, fmtHour, type Tiles } from '../weather/summary';
 import type { Current, Hour } from '../weather/types';
-import { Stat } from './Stat';
 
 type Panel = 'rain' | 'wind' | 'humidity' | 'snow';
 
 const LABELS: Record<Panel, string> = { rain: 'Rain details', wind: 'Wind details', humidity: 'Humidity details', snow: 'Snow details' };
 
-const mph = (v: number | null) => (v === null ? '–' : `${Math.round(v)} mph`);
-const degrees = (v: number | null) => (v === null ? '–' : `${Math.round(v)}°`);
+const whole = (v: number | null, unit = '') => (v === null ? '–' : `${Math.round(v)}${unit}`);
 
-/** The hours named under a chart: now and every sixth one. */
-const marks = (hours: Hour[]) => hours.filter((_, i) => i % 6 === 0);
-const markName = (h: Hour, i: number) => (i === 0 ? 'Now' : fmtHour(h.time));
+/** "2026-11-30T17:00" -> "5p", short enough for a narrow column. */
+const shortHour = (time: string) => fmtHour(time).replace(' AM', 'a').replace(' PM', 'p');
 
-/** "Now" and every sixth hour under a chart. */
-function Axis({ hours }: { hours: Hour[] }) {
+/** Inches in a column: "–" for none or unknown, never a zero for a little. Two decimals below `fine`. */
+function cell(inches: number | null, fine: number): string {
+  if (inches === null || inches <= 0) return '–';
+  if (inches < 0.01) return '<.01';
+  const two = Math.round(inches * 100) / 100;
+  return two < fine ? two.toFixed(2).slice(1) : inches.toFixed(1);
+}
+const rainCell = (v: number | null) => cell(v, 1);
+const snowCell = (v: number | null) => cell(v, 0.1);
+
+/** Inches in a sentence, for screen readers. */
+const spoken = (v: number | null) => (v === null ? 'unknown' : v <= 0 ? 'none' : v < 0.01 ? 'under 0.01 inches' : `${Number(v.toFixed(2))} inches`);
+
+/** The 24-hour total under a chart. `wet` says rain is forecast even if no amount is. */
+function Total({ inches, ahead, wet }: { inches: number | null; ahead: number; wet: boolean }) {
+  const value = inches === null ? '–' : inches <= 0 ? (wet ? 'Trace' : 'None') : inches < 0.01 ? '<0.01 in' : fmtAmount(inches);
   return (
-    <div class="axis" aria-hidden="true">
-      {marks(hours).map((h, i) => <span key={h.time}>{markName(h, i)}</span>)}
-    </div>
+    <p class="ototal">
+      <span>Total, next {ahead} hours</span> <b>{value}</b>
+    </p>
   );
 }
 
-function RainDetails({ hours, total }: { hours: Hour[]; total: number | null }) {
+interface Row<B> {
+  label: string;
+  tone: 'main' | 'second' | 'third';
+  value: (block: B) => string;
+}
+
+/**
+ * One column per three hours: bars, rows of figures, then times. The grid is for the eye only;
+ * screen readers get a list that says each column's time with its figures.
+ */
+function Columns<B extends { time: string }>({ blocks, bars, rows, say }: { blocks: B[]; bars: (block: B) => ComponentChildren; rows: Row<B>[]; say: (block: B) => string }) {
+  return (
+    <>
+      <div class="ogw" aria-hidden="true">
+        <div class="ogrid">
+          <div class="orow">
+            <span class="ol" />
+            {blocks.map((b) => <span key={b.time} class="obar">{bars(b)}</span>)}
+          </div>
+          {rows.map((r) => (
+            <div key={r.label} class={`orow ${r.tone}`}>
+              <span class="ol">{r.label}</span>
+              {blocks.map((b) => <span key={b.time}>{r.value(b)}</span>)}
+            </div>
+          ))}
+          <div class="orow when">
+            <span class="ol" />
+            {blocks.map((b, i) => <span key={b.time}>{i === 0 ? 'Now' : shortHour(b.time)}</span>)}
+          </div>
+        </div>
+      </div>
+      <ul class="sronly" aria-label="Every 3 hours">
+        {blocks.map((b, i) => <li key={b.time}>{`${i === 0 ? 'Now' : fmtHour(b.time)}: ${say(b)}`}</li>)}
+      </ul>
+    </>
+  );
+}
+
+const fill = (kind: string, share: number) => <i class={kind} style={{ height: `${share * 100}%` }} />;
+
+function RainDetails({ hours }: { hours: Hour[] }) {
   const r = rainOutlook(hours);
-  const trace = r.wet && total !== null && total < 0.005;
   return (
     <>
       <h2 class="otitle">{r.title}</h2>
-      <p class="osub">Chance of rain or snow, next 24 hours</p>
-      <div class="bars" role="img" aria-label={r.peakChance === null ? 'No chance data' : `Highest chance ${r.peakChance}%`}>
-        {r.hours.map((h) => (
-          <span key={h.time} class="bar wet" style={{ height: `${h.pop ?? 0}%` }} />
-        ))}
-      </div>
-      <Axis hours={r.hours} />
-      <div class="sts">
-        <Stat label="Rain total" value={trace ? 'Trace' : fmtAmount(total)} />
-        <Stat label="Wettest hour" value={r.wettest ? `${fmtHour(r.wettest.time)} · ${fmtAmount(r.wettest.rain)}` : total === null || trace ? '–' : 'None'} />
-        {r.change ? <Stat label={r.change.label} value={fmtHour(r.change.time)} /> : null}
-      </div>
+      <p class="osub">Chance of rain or snow, and rain in inches.</p>
+      <Columns
+        blocks={r.blocks}
+        bars={(b) => fill('f-rain', (b.pop ?? 0) / 100)}
+        rows={[
+          { label: 'Chance', tone: 'main', value: (b) => whole(b.pop, '%') },
+          { label: 'Inches', tone: 'second', value: (b) => rainCell(b.rain) },
+        ]}
+        say={(b) => `chance ${b.pop === null ? 'unknown' : whole(b.pop, '%')}, rain ${spoken(b.rain)}`}
+      />
+      <Total inches={r.total} ahead={r.ahead} wet={r.wet} />
       <a class="olink" href="#/map">See radar on Map ›</a>
     </>
   );
@@ -51,27 +100,27 @@ function RainDetails({ hours, total }: { hours: Hour[]; total: number | null }) 
 
 function WindDetails({ hours, current }: { hours: Hour[]; current: Current }) {
   const w = windOutlook(hours, current);
-  const pct = (v: number | null) => `${((v ?? 0) / (w.scale || 1)) * 100}%`;
+  const share = (v: number | null) => (v ?? 0) / (w.scale || 1);
+  const said = (v: number | null) => (v === null ? 'unknown' : whole(v, ' mph'));
   return (
     <>
       <h2 class="otitle">{w.title}</h2>
-      <p class="osub">
-        Next 24 hours, mph · <i class="key speed" /> wind {w.gust === null ? null : <><i class="key peak" /> gusts</>}
-      </p>
-      <div class="bars" role="img" aria-label={w.title}>
-        {w.hours.map((h) => (
-          <span key={h.time} class="barbox">
-            <span class="bar peak" style={{ height: pct(h.gust) }} />
-            <span class="bar speed" style={{ height: pct(h.wind) }} />
-          </span>
-        ))}
-      </div>
-      <Axis hours={w.hours} />
-      <div class="sts">
-        <Stat label="Strongest wind" value={mph(w.wind)} />
-        <Stat label="Top gust" value={mph(w.gust)} />
-        <Stat label="Strongest from" value={w.from || '–'} />
-      </div>
+      <p class="osub">Speeds in mph. Gusts are short, stronger bursts.</p>
+      <Columns
+        blocks={w.blocks}
+        bars={(b) => (
+          <>
+            {fill('f-gust', share(b.gust))}
+            {fill('f-wind', share(b.wind))}
+          </>
+        )}
+        rows={[
+          { label: 'Wind', tone: 'main', value: (b) => whole(b.wind) },
+          { label: 'Gusts', tone: 'second', value: (b) => whole(b.gust) },
+          { label: 'From', tone: 'third', value: (b) => b.from || '–' },
+        ]}
+        say={(b) => `wind ${said(b.wind)}, gusts ${said(b.gust)}, from ${b.from || 'unknown'}`}
+      />
       <a class="olink" href="#/map?layer=wind">See wind on Map ›</a>
     </>
   );
@@ -79,50 +128,37 @@ function WindDetails({ hours, current }: { hours: Hour[]; current: Current }) {
 
 function HumidityDetails({ hours, current }: { hours: Hour[]; current: Current }) {
   const o = humidityOutlook(hours, current);
-  const at = (h: Hour | null) => (h ? `${h === o.hours[0] ? 'Now' : fmtHour(h.time)} · ${Math.round(h.humidity as number)}%` : '–');
-  const range = o.dewRange;
   return (
     <>
       <h2 class="otitle">{o.title}</h2>
-      {o.comfort ? <p class="osub">{o.comfort}</p> : null}
-      <p class="olabel">Humidity, next 24 hours</p>
-      <div class="bars" role="img" aria-label={o.most && o.least ? `Humidity from ${Math.round(o.least.humidity as number)}% to ${Math.round(o.most.humidity as number)}%` : 'No humidity data'}>
-        {o.hours.map((h) => (
-          <span key={h.time} class="bar moist" style={{ height: `${h.humidity ?? 0}%` }} />
-        ))}
-      </div>
-      <Axis hours={o.hours} />
-      <p class="olabel">Dew point</p>
-      <div class="dews" role="img" aria-label={`Dew point: ${marks(o.hours).map((h, i) => `${markName(h, i)} ${h.dew === null ? 'unknown' : degrees(h.dew)}`).join(', ')}`}>
-        {marks(o.hours).map((h) => <span key={h.time}>{degrees(h.dew)}</span>)}
-      </div>
-      <div class="sts">
-        <Stat label="Most humid" value={at(o.most)} />
-        <Stat label="Least humid" value={at(o.least)} />
-        <Stat label="Dew point range" value={!range ? '–' : range.min === range.max ? `${range.min}°` : `${range.min}° to ${range.max}°`} />
-      </div>
+      <p class="osub">Dew point is how much moisture is in the air.</p>
+      <Columns
+        blocks={o.blocks}
+        bars={(b) => fill('f-humid', (b.humidity ?? 0) / 100)}
+        rows={[
+          { label: 'Humidity', tone: 'main', value: (b) => whole(b.humidity, '%') },
+          { label: 'Dew pt', tone: 'second', value: (b) => whole(b.dew, '°') },
+        ]}
+        say={(b) => `humidity ${b.humidity === null ? 'unknown' : whole(b.humidity, '%')}, dew point ${b.dew === null ? 'unknown' : whole(b.dew, '°')}`}
+      />
     </>
   );
 }
 
-function SnowDetails({ hours, total }: { hours: Hour[]; total: number | null }) {
-  const s = snowOutlook(hours, total);
-  const tallest = s.snowiest ? fmtAmount(s.largest) : s.largest > 0 ? 'under 0.01 in' : null;
+function SnowDetails({ hours }: { hours: Hour[] }) {
+  const s = snowOutlook(hours);
+  const tallest = Math.max(0, ...s.blocks.map((b) => b.snow ?? 0));
   return (
     <>
       <h2 class="otitle">{s.title}</h2>
-      <p class="osub">Snow each hour, next 24 hours{tallest === null ? '' : ` · tallest bar ${tallest}`}</p>
-      <div class="bars" role="img" aria-label={`${s.title}, ${fmtAmount(total)} in total`}>
-        {s.hours.map((h) => (
-          <span key={h.time} class="bar flake" style={{ height: `${((h.snow ?? 0) / (s.largest || 1)) * 100}%` }} />
-        ))}
-      </div>
-      <Axis hours={s.hours} />
-      <div class="sts">
-        <Stat label="Snow total" value={fmtAmount(total)} />
-        <Stat label="Snowiest hour" value={s.snowiest ? `${fmtHour(s.snowiest.time)} · ${tallest}` : '–'} />
-        {s.change ? <Stat label={s.change.label} value={fmtHour(s.change.time)} /> : null}
-      </div>
+      <p class="osub">Snow in inches, each 3 hours.</p>
+      <Columns
+        blocks={s.blocks}
+        bars={(b) => fill('f-snow', (b.snow ?? 0) / (tallest || 1))}
+        rows={[{ label: 'Inches', tone: 'main', value: (b) => snowCell(b.snow) }]}
+        say={(b) => `snow ${spoken(b.snow)}`}
+      />
+      <Total inches={s.total} ahead={s.ahead} wet />
       <a class="olink" href="#/map">See radar on Map ›</a>
     </>
   );
@@ -180,10 +216,10 @@ export function StatStrip({ tiles: t, hours, current }: { tiles: Tiles; hours: H
       </section>
       {open ? (
         <div class="card" id="stat-details" role="region" aria-label={LABELS[open]}>
-          {open === 'rain' ? <RainDetails hours={hours} total={t.rainIn} /> : null}
+          {open === 'rain' ? <RainDetails hours={hours} /> : null}
           {open === 'wind' ? <WindDetails hours={hours} current={current} /> : null}
           {open === 'humidity' ? <HumidityDetails hours={hours} current={current} /> : null}
-          {open === 'snow' ? <SnowDetails hours={hours} total={t.snowIn} /> : null}
+          {open === 'snow' ? <SnowDetails hours={hours} /> : null}
         </div>
       ) : null}
     </>
