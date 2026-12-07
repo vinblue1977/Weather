@@ -55,6 +55,8 @@ export interface Forecast {
   fetchedAt: number;
   /** Seconds the place is ahead of UTC; absent in forecasts saved before it was kept. */
   utcOffset?: number;
+  /** The place's IANA time zone, when the source names it; preferred over the offset. */
+  timeZone?: string;
   current: Current;
   /** Starts at the current hour. */
   hours: Hour[];

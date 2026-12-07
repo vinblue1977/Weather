@@ -195,7 +195,7 @@ describe('Today', () => {
     data.cityStore.add({ name: 'Boise', state: 'ID', lat: 43.61, lon: -116.2 });
     const city = data.cityStore.get().cities[0];
     if (!city) throw new Error('Expected city');
-    data.offlineCache.saveForecast(city.id, { ...makeForecast(51), utcOffset: placeClock('2026-11-30T15:30') });
+    data.offlineCache.saveForecast(city.id, { ...makeForecast(51, Date.now() - 60 * 60_000), utcOffset: placeClock('2026-11-30T15:30') });
     vi.spyOn(data, 'loadForecast').mockRejectedValue(new Error('offline'));
     vi.spyOn(data, 'loadAlerts').mockRejectedValue(new Error('offline'));
 

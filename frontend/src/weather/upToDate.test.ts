@@ -65,6 +65,25 @@ describe.each([
 });
 
 describe('upToDate edge cases', () => {
+  it('follows daylight saving by the time zone name, not the offset at fetch time', () => {
+    // Clocks in New York spring forward on 2027-03-14: 12:30 UTC is then 8:30 AM, not 7:30.
+    const spring = ['2027-03-14'].flatMap((d) => Array.from({ length: 24 }, (_, h) => hour(d, h)));
+    const f = { ...base, timeZone: 'America/New_York', fetchedAt: Date.parse('2027-03-14T02:00:00Z'), allHours: spring, days: [day('2027-03-14')] };
+    expect(upToDate(f, Date.parse('2027-03-14T12:30:00Z')).hours[0]?.time).toBe('2027-03-14T08:00');
+  });
+
+  it('works out the offset of an NWS cache fetched at the end of its hour', () => {
+    const f: Forecast = { ...base, source: 'nws', utcOffset: undefined, fetchedAt: Date.parse('2026-12-08T02:57:00Z'), current: { ...base.current, time: '2026-12-07T21:00' } };
+    expect(upToDate(f, Date.parse('2026-12-08T03:10:00Z')).hours[0]?.time).toBe('2026-12-07T22:00');
+  });
+
+  it('keeps a reading only minutes old when the hour changes', () => {
+    const f = { ...base, fetchedAt: Date.parse('2026-12-08T02:59:00Z') };
+    const out = upToDate(f, Date.parse('2026-12-08T03:01:00Z'));
+    expect(out.hours[0]?.time).toBe('2026-12-07T22:00');
+    expect(out.current).toBe(f.current);
+  });
+
   it('works out the offset when the reading is nearly an hour old (NWS hour start) or the phone clock is slow', () => {
     const f = { ...base, utcOffset: undefined, current: { ...base.current, time: '2026-12-07T21:00' } };
     expect(upToDate({ ...f, fetchedAt: Date.parse('2026-12-08T02:50:00Z') }, Date.parse('2026-12-08T03:05:00Z')).hours[0]?.time).toBe('2026-12-07T22:00');
