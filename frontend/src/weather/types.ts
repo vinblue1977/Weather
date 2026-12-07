@@ -53,6 +53,12 @@ export interface Day {
 export interface Forecast {
   /** When this data was fetched, ms since epoch. */
   fetchedAt: number;
+  /** Seconds the place is ahead of UTC; absent in forecasts saved before it was kept. */
+  utcOffset?: number;
+  /** The place's IANA time zone, when the source names it; preferred over the offset. */
+  timeZone?: string;
+  /** Set on screen only, when `current` is this hour's forecast because the saved reading is from an earlier one. */
+  currentIsForecast?: boolean;
   current: Current;
   /** Starts at the current hour. */
   hours: Hour[];

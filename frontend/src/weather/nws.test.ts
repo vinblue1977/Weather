@@ -73,6 +73,7 @@ describe('codeFromText', () => {
 describe('parseNwsForecast', () => {
   it('builds the forecast from the first hour, in imperial units, leaving unknowns null', () => {
     const f = parseNwsForecast(hourly(), 7);
+    expect(f.utcOffset).toBe(-18000);
     expect(f.source).toBe('nws');
     expect(f.fetchedAt).toBe(7);
     expect(f.current).toMatchObject({ time: '2026-11-29T14:00', temp: 50, feels: 50, humidity: 70, code: 1, isDay: true, wind: 10, gust: null, dir: 225 });

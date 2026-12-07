@@ -48,7 +48,7 @@ function CityToday({ city }: { city: City }) {
   const online = useOnline();
   return (
     <>
-      <Header title={city.name} sub={f ? `Updated ${updated(f.fetchedAt)}${f.source === 'nws' ? ' · From NWS' : ''}${stale[city.id] ? " · Couldn't refresh" : ''}` : undefined} right={<Plus />} />
+      <Header title={city.name} sub={f ? `Updated ${updated(f.fetchedAt)}${f.source === 'nws' ? ' · From NWS' : ''}${stale[city.id] ? " · Couldn't refresh" : ''}${f.currentIsForecast ? ' · Showing forecast' : ''}` : undefined} right={<Plus />} />
       {f && stale[city.id] ? (
         <OfflineNotice text={offlineText(online, f.fetchedAt, Date.now())} />
       ) : alerts.failed ? (
@@ -96,7 +96,7 @@ function Body({ f }: { f: Forecast }) {
       <section class="tip"><span aria-hidden="true">{tip.emoji}</span><div><b>{tip.title}</b><small>{tip.text}</small></div></section>
 
       <section class="card fc">
-        <h2>10-day forecast</h2>
+        <h2>{f.days.length}-day forecast</h2>
         {f.days.map((d, i) => (
           <ForecastDay day={d} index={i} allHours={f.allHours} min={range.min} span={span} open={openDay === d.date} onToggle={() => setOpenDay(openDay === d.date ? null : d.date)} />
         ))}

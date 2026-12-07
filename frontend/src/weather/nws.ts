@@ -102,6 +102,8 @@ interface Period {
   time: string;
   /** ms since epoch when this period ends. */
   endMs: number;
+  /** Seconds ahead of UTC, from the start time. */
+  utcOffset: number | undefined;
   temp: number;
   pop: number | null;
   humidity: number | null;
@@ -111,6 +113,12 @@ interface Period {
   dir: number | null;
   code: number;
   isDay: boolean;
+}
+
+/** "2026-11-29T21:00:00-05:00" -> -18000; undefined when there is no offset. */
+function offsetSeconds(time: string): number | undefined {
+  const m = /([+-])(\d{2}):(\d{2})$/.exec(time);
+  return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 3600 + Number(m[3]) * 60) : undefined;
 }
 
 function parsePeriod(raw: unknown): Period | null {
@@ -125,6 +133,7 @@ function parsePeriod(raw: unknown): Period | null {
     endMs: Number.isNaN(endMs) ? startMs + 3_600_000 : endMs,
     // The offset is the place's own, so the first 13 characters are already local time.
     time: `${raw.startTime.slice(0, 13)}:00`,
+    utcOffset: offsetSeconds(raw.startTime),
     temp: raw.temperatureUnit === 'C' ? toF(t, 'C') : t,
     pop,
     humidity: qv(raw.relativeHumidity)?.value ?? null,
@@ -245,7 +254,7 @@ export function parseNwsForecast(json: unknown, now: number, daily?: unknown): F
   const d0 = days[0];
   if (d0 && todays !== null) d0.hi = Math.max(d0.hi, todays);
 
-  return { fetchedAt: now, current, hours: all.slice(0, 48), allHours: all.filter((h) => dates.includes(h.time.slice(0, 10))), days, source: 'nws' };
+  return { fetchedAt: now, utcOffset: first.utcOffset, current, hours: all.slice(0, 48), allHours: all.filter((h) => dates.includes(h.time.slice(0, 10))), days, source: 'nws' };
 }
 
 export async function fetchNwsForecast(

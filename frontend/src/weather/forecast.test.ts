@@ -42,6 +42,8 @@ describe('buildForecastUrl', () => {
 describe('parseForecast', () => {
   it('starts the hours at the current hour and keeps unknown values as null', () => {
     const f = parseForecast(sample(), 123);
+    expect(parseForecast(sample({ utc_offset_seconds: -18000 }), 0).utcOffset).toBe(-18000);
+    expect(f.utcOffset).toBeUndefined();
     expect(f.fetchedAt).toBe(123);
     expect(f.hours[0]?.time).toBe('2026-11-29T16:00');
     expect(f.hours).toHaveLength(10);

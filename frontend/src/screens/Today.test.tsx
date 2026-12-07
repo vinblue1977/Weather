@@ -10,6 +10,9 @@ import { Today } from './Today';
 
 let box: HTMLDivElement;
 
+/** The offset that makes the place's clock read `local` right now: screens drop hours that have ended there. */
+const placeClock = (local: string) => Math.round((Date.parse(`${local}Z`) - Date.now()) / 1000);
+
 function makeForecast(temp: number, fetchedAt = Date.now()): Forecast {
   const hours = Array.from({ length: 24 }, (_, i) => ({
     time: `2026-11-30T${String(i).padStart(2, '0')}:00`,
@@ -27,6 +30,7 @@ function makeForecast(temp: number, fetchedAt = Date.now()): Forecast {
   }));
   return {
     fetchedAt,
+    utcOffset: placeClock('2026-11-30T12:30'),
     current: { time: '2026-11-30T12:00', temp, feels: temp - 2, humidity: 60, code: 61, isDay: true, wind: 10, gust: 18, dir: 180 },
     hours,
     allHours: hours,
@@ -185,5 +189,24 @@ describe('Today', () => {
     expect(box.querySelector('.now .t')?.textContent).toContain('51°F');
     expect(box.querySelector('.top small')?.textContent).toContain("Couldn't refresh");
     expect(box.textContent).toContain('Offline.');
+  });
+
+  it('starts a saved forecast at the hour it is now, not the hour it was fetched', async () => {
+    data.cityStore.add({ name: 'Boise', state: 'ID', lat: 43.61, lon: -116.2 });
+    const city = data.cityStore.get().cities[0];
+    if (!city) throw new Error('Expected city');
+    data.offlineCache.saveForecast(city.id, { ...makeForecast(51, Date.now() - 60 * 60_000), utcOffset: placeClock('2026-11-30T15:30') });
+    vi.spyOn(data, 'loadForecast').mockRejectedValue(new Error('offline'));
+    vi.spyOn(data, 'loadAlerts').mockRejectedValue(new Error('offline'));
+
+    mount(<Today />);
+    await flush();
+
+    const first = box.querySelector('.hours .hr');
+    expect(first?.textContent).toContain('Now');
+    expect(first?.textContent).toContain('54°');
+    expect(box.querySelector('.now .t')?.textContent).toContain('54°F');
+    expect(box.querySelectorAll('.hours .hr')).toHaveLength(9);
+    expect(box.querySelector('.top small')?.textContent).toContain('Showing forecast');
   });
 });

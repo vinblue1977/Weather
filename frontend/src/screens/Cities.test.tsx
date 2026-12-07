@@ -10,6 +10,9 @@ import { Cities } from './Cities';
 
 let box: HTMLDivElement;
 
+/** The offset that makes the place's clock read `local` right now: screens drop hours that have ended there. */
+const placeClock = (local: string) => Math.round((Date.parse(`${local}Z`) - Date.now()) / 1000);
+
 function makeForecast(temp: number, fetchedAt = Date.now()): Forecast {
   const hours = Array.from({ length: 24 }, (_, i) => ({
     time: `2026-11-30T${String(i).padStart(2, '0')}:00`,
@@ -27,6 +30,7 @@ function makeForecast(temp: number, fetchedAt = Date.now()): Forecast {
   }));
   return {
     fetchedAt,
+    utcOffset: placeClock('2026-11-30T12:30'),
     current: { time: '2026-11-30T12:00', temp, feels: temp - 2, humidity: 50, code: 0, isDay: true, wind: 8, gust: 14, dir: 180 },
     hours,
     allHours: hours,

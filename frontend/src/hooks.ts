@@ -7,6 +7,7 @@ import { startRefresh } from './refresh';
 import { alertsOn, pushFlag } from './runtime';
 import type { WeatherAlert } from './weather/alerts';
 import type { Forecast } from './weather/types';
+import { upToDate } from './weather/upToDate';
 
 /** The saved cities, kept in sync with the store. */
 export function useCities() {
@@ -98,7 +99,10 @@ export function useForecasts(cities: City[]): Loaded {
   }, [list, nonce]);
 
   const retry = useCallback(() => setNonce((n) => n + 1), []);
-  return { data, failed, stale, loading, retry };
+  // Worked out on every render (each refresh causes one, failed or not), so a saved forecast moves on with the clock.
+  const now = Date.now();
+  const shown = Object.fromEntries(Object.entries(data).map(([id, f]) => [id, f && upToDate(f, now)]));
+  return { data: shown, failed, stale, loading, retry };
 }
 
 /** Re-renders when alerts are turned on or off. */
