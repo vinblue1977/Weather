@@ -221,16 +221,25 @@ function dewPoint(temp: number, humidity: number): number {
 
 /**
  * Temperature, humidity and dew point for "now", all from one source so they agree: the current reading
- * (which carries no dew point, so it is worked out), or this hour's forecast when the reading has no humidity.
+ * (its own dew point if it has one, else worked out), or this hour's forecast when the reading has no humidity.
  */
 export function airNow(current: Current, first: Hour): Pick<Hour, 'temp' | 'humidity' | 'dew'> {
   const { temp, humidity } = current;
   if (humidity === null || humidity <= 0) return { temp: first.temp, humidity: first.humidity, dew: first.dew };
-  return { temp, humidity, dew: dewPoint(temp, humidity) };
+  return { temp, humidity, dew: current.dew ?? dewPoint(temp, humidity) };
 }
 
-/** Under this many inches in total, snow is only a trace. */
-export const TRACE_SNOW = 0.1;
+/** Under 0.1 inches in total, as shown to two decimals, snow is only a trace. The tile and the card both ask here. */
+export function isTraceSnow(total: number): boolean {
+  return Math.round(total * 100) / 100 < 0.1;
+}
+
+/** A 24-hour total, written the same on a tile and its card. `wet` says it is forecast to fall even with no amount. */
+export function fmtTotal(inches: number | null, wet = false): string {
+  if (inches === null) return '–';
+  if (inches <= 0) return wet ? 'Trace' : 'None';
+  return inches < 0.01 ? '<0.01 in' : fmtAmount(inches);
+}
 
 /** Null means the API did not say; the UI shows a dash rather than 0. */
 export interface Tiles {
@@ -238,6 +247,8 @@ export interface Tiles {
   windDir: string;
   gust: number | null;
   rainIn: number | null;
+  /** Rain is forecast, whether or not an amount is. */
+  rainWet: boolean;
   rainChance: number | null;
   snowIn: number | null;
   snowWhen: string;
@@ -254,7 +265,8 @@ export function tiles(current: Current, hours: Hour[]): Tiles {
   const win = hours.slice(0, AHEAD);
   const sum = (f: (h: Hour) => number | null): number | null => {
     const v = known(win.map(f));
-    return v.length === 0 ? null : Math.round(v.reduce((a, b) => a + b, 0) * 100) / 100;
+    // Rounded only to shed floating-point dust: a little rain must not become none.
+    return v.length === 0 ? null : Math.round(v.reduce((a, b) => a + b, 0) * 10000) / 10000;
   };
   const max = (vals: (number | null)[]): number | null => {
     const v = known(vals);
@@ -264,7 +276,7 @@ export function tiles(current: Current, hours: Hour[]): Tiles {
   const snow = phases(hours).find((p) => p.kind === 'snow');
   const snowIn = sum((h) => h.snow);
   // Snow can add up without any one hour having enough to give a time.
-  let snowWhen = !snowIn ? 'None expected' : snowIn < TRACE_SNOW ? 'Trace' : 'Light';
+  let snowWhen = !snowIn ? 'None expected' : isTraceSnow(snowIn) ? 'Trace' : 'Light';
   if (snow) {
     const from = snow.start <= 0 ? 'Now' : fmtHour(hours[snow.start]?.time ?? '');
     const to = phaseEnd(hours, snow);
@@ -275,6 +287,7 @@ export function tiles(current: Current, hours: Hour[]): Tiles {
     windDir: compass(current.dir),
     gust: max([current.gust, ...win.slice(0, 6).map((h) => h.gust)]),
     rainIn: sum((h) => h.rain),
+    rainWet: phases(hours).some((p) => p.kind === 'rain'),
     rainChance: max(win.map((h) => h.pop)),
     snowIn,
     snowWhen,

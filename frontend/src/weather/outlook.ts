@@ -1,4 +1,4 @@
-import { airNow, chips, compass, fmtHour, peakWindDir, phaseEnd, phases, TRACE_SNOW } from './summary';
+import { airNow, chips, compass, fmtHour, peakWindDir, phaseEnd, phases, isTraceSnow } from './summary';
 import type { Current, Hour } from './types';
 
 const AHEAD = 24;
@@ -137,9 +137,10 @@ export function humidityOutlook(all: Hour[], current: Current) {
   }
   return {
     title,
-    // The dew point is the one at the block's most humid hour, so the two figures belong together.
-    blocks: blocks(hours).map((b) => {
-      const peak = highest(b, (h) => h.humidity) ?? b[0];
+    // "Now" is the current reading, as on the tile. Later columns show their most humid hour and that hour's
+    // dew point, so the two figures belong together.
+    blocks: blocks(hours).map((b, i) => {
+      const peak = i === 0 ? b[0] : (highest(b, (h) => h.humidity) ?? b[0]);
       return { time: b[0].time, humidity: peak.humidity, dew: peak.dew };
     }),
   };
@@ -151,7 +152,7 @@ export function snowOutlook(all: Hour[]) {
   const total = sum(hours, (h) => h.snow);
   const [phase, another] = phases(all).filter((p) => p.kind === 'snow');
   // Amounts too small to make a snowy hour can still add up to a total on the tile.
-  let title = (total ?? 0) < TRACE_SNOW ? 'Only a trace of snow forecast' : 'Light snow expected';
+  let title = isTraceSnow(total ?? 0) ? 'Only a trace of snow forecast' : 'Light snow expected';
   if (phase) {
     const from = phase.start > 0 ? hours[phase.start]?.time : undefined;
     const to = phaseEnd(all, phase);

@@ -57,6 +57,7 @@ export function upToDate(f: Forecast, now: number): Forecast {
           wind: first.wind,
           gust: first.gust,
           dir: first.dir,
+          dew: first.dew,
         };
   return { ...f, current, hours, days, currentIsForecast: !fresh };
 }

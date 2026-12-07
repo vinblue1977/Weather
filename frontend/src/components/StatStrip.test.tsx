@@ -158,12 +158,59 @@ describe('card columns', () => {
     expect(box.querySelector('.ototal')).toBeNull();
   });
 
+  it('shows the current reading under "Now", as the tile does, not the most humid hour to come', () => {
+    const box = opened(2, day((i) => (i === 2 ? { humidity: 97, dew: 49 } : {})));
+    expect(row(box, 'Humidity')[0]).toBe('69%');
+    expect(row(box, 'Dew pt')[0]).toBe('40°');
+    expect(box.querySelectorAll('button.stat')[2]?.textContent).toContain('69%');
+    expect(box.querySelectorAll('button.stat')[2]?.textContent).toContain('Dew point 40°');
+  });
+
+  it("takes a copied hour's own dew point rather than working one out", () => {
+    const box = opened(2, day(), { ...current, dew: 44 });
+    expect(row(box, 'Dew pt')[0]).toBe('44°');
+    expect(box.querySelectorAll('button.stat')[2]?.textContent).toContain('Dew point 44°');
+  });
+
+  it('writes a total the same way on the tile and the card', () => {
+    const cases: [Partial<Hour>, string][] = [
+      [{ rain: 0.003 }, '<0.01 in'],
+      [{ code: 61 }, 'Trace'],
+      [{}, 'None'],
+      [{ rain: 0.62 }, '0.6 in'],
+    ];
+    for (const [first, text] of cases) {
+      const box = opened(0, day((i) => (i === 0 ? first : {})));
+      expect(box.querySelector('button.stat .sn')?.textContent).toBe(text);
+      expect(box.querySelector('.ototal b')?.textContent).toBe(text);
+    }
+  });
+
+  it('calls snow a trace on the tile and the card alike', () => {
+    const check = (snow: number, tile: string, title: string) => {
+      // Spread thinly, so no single hour is snowy.
+      const box = opened(3, day(() => ({ snow: snow / 24 })));
+      expect(box.querySelectorAll('button.stat .sn')[3]?.textContent).toBe(tile);
+      expect(box.querySelector('.otitle')?.textContent).toBe(title);
+    };
+    check(0.093, 'Trace', 'Only a trace of snow forecast');
+    // Shows as 0.10 inches, so it is not a trace anywhere.
+    check(0.096, 'Light', 'Light snow expected');
+  });
+
+  it('keys the wind and gust bars by colour', () => {
+    const box = opened(1, day());
+    const keys = [...box.querySelectorAll('.ol .oswatch')].map((k) => `${k.parentElement?.textContent} ${k.className}`);
+    expect(keys).toEqual(['Wind oswatch f-wind', 'Gusts oswatch f-gust']);
+  });
+
   it('sums snow, and keeps a total too small for any hour readable', () => {
     const light = opened(3, day(() => ({ snow: 0.007 })));
     expect(light.querySelector('.otitle')?.textContent).toBe('Light snow expected');
     expect(light.querySelectorAll('button.stat')[3]?.textContent).toContain('Light');
     expect(row(light, 'Inches')).toEqual(Array(8).fill('.02'));
-    expect(light.querySelector<HTMLElement>('.f-snow')?.style.height).toBe('100%');
+    // A little snow stays a little bar: half an inch fills one.
+    expect(light.querySelector<HTMLElement>('.f-snow')?.style.height).toBe('4.2%');
 
     const trace = opened(3, day(() => ({ snow: 0.002 })));
     expect(trace.querySelector('.otitle')?.textContent).toBe('Only a trace of snow forecast');

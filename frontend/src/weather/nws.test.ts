@@ -77,6 +77,7 @@ describe('parseNwsForecast', () => {
     expect(f.source).toBe('nws');
     expect(f.fetchedAt).toBe(7);
     expect(f.current).toMatchObject({ time: '2026-11-29T14:00', temp: 50, feels: 50, humidity: 70, code: 1, isDay: true, wind: 10, gust: null, dir: 225 });
+    expect(f.current.dew).toBe(f.hours[0]?.dew);
     expect(f.hours).toHaveLength(40);
     expect(f.hours[0]).toMatchObject({ pop: 10, rain: null, snow: null, dew: 50 });
     expect(f.days[0]).toMatchObject({ date: '2026-11-29', sunrise: null, sunset: null, rain: null, gustMax: null });

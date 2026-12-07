@@ -51,6 +51,9 @@ describe.each([
     const out = upToDate(f, Date.parse('2026-12-08T04:10:00Z'));
     expect(out.hours[0]?.time).toBe('2026-12-07T23:00');
     expect(out.current).toMatchObject({ time: '2026-12-07T23:00', temp: 23, wind: 23, gust: 28, isDay: false });
+    // The copied hour brings its own dew point, so nothing has to work it out.
+    expect(out.current.dew).toBe(out.hours[0]?.dew);
+    expect(out.current.dew).not.toBeUndefined();
     expect(out.days[0]?.date).toBe('2026-12-07');
   });
 

@@ -220,6 +220,7 @@ export function parseNwsForecast(json: unknown, now: number, daily?: unknown): F
     wind: first.wind,
     gust: first.gust,
     dir: first.dir,
+    dew: first.dew,
   };
 
   // Group hours by local date. Drop a last day that is mostly missing, since its high and low would be wrong.
