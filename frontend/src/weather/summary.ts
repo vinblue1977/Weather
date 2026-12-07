@@ -212,6 +212,26 @@ export function tonightTip(hours: Hour[]): Tip {
   return { emoji: '🌙', title, text: 'A quiet night ahead. Nothing to plan around.' };
 }
 
+/** Dew point (°F) from temperature (°F) and relative humidity (%), by the Magnus formula. */
+function dewPoint(temp: number, humidity: number): number {
+  const c = ((temp - 32) * 5) / 9;
+  const g = Math.log(humidity / 100) + (17.625 * c) / (243.04 + c);
+  return ((243.04 * g) / (17.625 - g)) * 1.8 + 32;
+}
+
+/**
+ * Temperature, humidity and dew point for "now", all from one source so they agree: the current reading
+ * (which carries no dew point, so it is worked out), or this hour's forecast when the reading has no humidity.
+ */
+export function airNow(current: Current, first: Hour): Pick<Hour, 'temp' | 'humidity' | 'dew'> {
+  const { temp, humidity } = current;
+  if (humidity === null || humidity <= 0) return { temp: first.temp, humidity: first.humidity, dew: first.dew };
+  return { temp, humidity, dew: dewPoint(temp, humidity) };
+}
+
+/** Under this many inches in total, snow is only a trace. */
+export const TRACE_SNOW = 0.1;
+
 /** Null means the API did not say; the UI shows a dash rather than 0. */
 export interface Tiles {
   windNow: number | null;
@@ -242,7 +262,9 @@ export function tiles(current: Current, hours: Hour[]): Tiles {
   };
   const round = (v: number | null): number | null => (v === null ? null : Math.round(v));
   const snow = phases(hours).find((p) => p.kind === 'snow');
-  let snowWhen = 'None expected';
+  const snowIn = sum((h) => h.snow);
+  // Snow can add up without any one hour having enough to give a time.
+  let snowWhen = !snowIn ? 'None expected' : snowIn < TRACE_SNOW ? 'Trace' : 'Light';
   if (snow) {
     const from = snow.start <= 0 ? 'Now' : fmtHour(hours[snow.start]?.time ?? '');
     const to = phaseEnd(hours, snow);
@@ -254,10 +276,10 @@ export function tiles(current: Current, hours: Hour[]): Tiles {
     gust: max([current.gust, ...win.slice(0, 6).map((h) => h.gust)]),
     rainIn: sum((h) => h.rain),
     rainChance: max(win.map((h) => h.pop)),
-    snowIn: sum((h) => h.snow),
+    snowIn,
     snowWhen,
     humidity: round(current.humidity),
-    dew: round(hours[0]?.dew ?? null),
+    dew: round(hours[0] ? airNow(current, hours[0]).dew : null),
   };
 }
 

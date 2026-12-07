@@ -133,7 +133,7 @@ describe('Today', () => {
     expect(box.querySelector('.banner')?.textContent).toContain('Tornado Warning');
 
     // Rain, wind and humidity share one strip, and the next hours sit in one row.
-    expect(box.querySelector('.stats')?.textContent).toMatch(/25%.*Rain next 24 h.*\d+(\.\d+)? in.*10 mph.*Wind S.*Gusts 18 mph.*60%.*Humidity.*Dew point 42°/);
+    expect(box.querySelector('.stats')?.textContent).toMatch(/25%.*Rain next 24 h.*\d+(\.\d+)? in.*10 mph.*Wind S.*Gusts 18 mph.*60%.*Humidity.*Dew point 50°/);
     expect(box.querySelectorAll('.hours .hr')).toHaveLength(12);
     expect(box.querySelector('[role="tab"]')).toBeNull();
 

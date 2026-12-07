@@ -24,7 +24,7 @@ const hour = (i: number, extra: Partial<Hour> = {}): Hour => ({
   ...extra,
 });
 
-const current: Current = { time: '2026-11-30T00:00', temp: 50, feels: 50, humidity: 50, code: 0, isDay: true, wind: 5, gust: 10, dir: 0 };
+const current: Current = { time: '2026-11-30T00:00', temp: 50, feels: 50, humidity: 69, code: 0, isDay: true, wind: 5, gust: 10, dir: 0 };
 
 const day = (change: (i: number) => Partial<Hour> = () => ({})) => Array.from({ length: 24 }, (_, i) => hour(i, change(i)));
 
@@ -99,7 +99,7 @@ describe('StatStrip', () => {
 describe('humidityOutlook', () => {
   const damp = { temp: 36, dew: 33, humidity: 90 };
   const dry = { temp: 32, dew: 12, humidity: 45 };
-  const now: Current = { ...current, temp: 36, humidity: 85 };
+  const now: Current = { ...current, temp: 36, humidity: 89 };
 
   it('names the change to dry air, with the hour it happens', () => {
     const o = humidityOutlook(day((i) => (i < 15 ? damp : dry)), now);
@@ -109,7 +109,33 @@ describe('humidityOutlook', () => {
     expect(o.least?.time).toBe('2026-11-30T15:00');
     expect(o.dewRange).toEqual({ min: 12, max: 33 });
     // "Now" is the reading on the tile, not the hour's forecast.
-    expect(o.hours[0]?.humidity).toBe(85);
+    expect(o.hours[0]?.humidity).toBe(89);
+  });
+
+  it('judges "now" from the current reading alone, as the tile does', () => {
+    // The hour's forecast says saturated; the reading says 36 degrees and 55%.
+    const hours = day(() => damp);
+    const reading = { ...current, temp: 36, humidity: 55 };
+    const o = humidityOutlook(hours, reading);
+    expect(o.comfort).toBe('Dry air can leave skin and lips feeling dry.');
+    expect(Math.round(o.hours[0]?.dew ?? 0)).toBe(21);
+    expect(tiles(reading, hours).dew).toBe(21);
+    // Without a current humidity, the whole of "now" comes from the hour.
+    const forecast = humidityOutlook(hours, { ...current, temp: 60, humidity: null });
+    expect(forecast.comfort).toBe('The air is nearly saturated, so wet things dry slowly.');
+    expect(tiles({ ...current, humidity: null }, hours).dew).toBe(33);
+  });
+
+  it('calls the current reading "Now" in the stats', () => {
+    const hours = day(() => damp);
+    const box = document.createElement('div');
+    const reading = { ...current, temp: 36, humidity: 99 };
+    act(() => {
+      render(<StatStrip tiles={tiles(reading, hours)} hours={hours} current={reading} />, box);
+    });
+    act(() => box.querySelectorAll<HTMLButtonElement>('button.stat')[2]?.click());
+    expect(box.textContent).toContain('Most humidNow · 99%');
+    expect(box.textContent).toContain('Least humid1 AM · 90%');
   });
 
   it('does not announce a change that does not last', () => {
@@ -118,17 +144,19 @@ describe('humidityOutlook', () => {
   });
 
   it('judges the air from temperature and dew point', () => {
-    const air = (temp: number, dew: number) => humidityOutlook(day(() => ({ temp, dew })), { ...current, temp }).title.replace(' for the next 24 hours', '');
+    const air = (temp: number, dew: number) => humidityOutlook(day(() => ({ temp, dew })), { ...current, temp, humidity: null }).title.replace(' for the next 24 hours', '');
     expect(air(80, 65)).toBe('Muggy');
     expect(air(55, 50)).toBe('Damp');
-    expect(air(56, 50)).toBe('Moderate humidity');
-    expect(air(90, 60)).toBe('Dry air');
+    expect(air(56, 50)).toBe('Moderate moisture');
+    expect(air(94, 64)).toBe('Moderate moisture');
+    expect(air(80, 50)).toBe('Moderate moisture');
+    expect(air(79, 49)).toBe('Dry air');
     expect(air(45, 30)).toBe('Dry air');
-    expect(air(44, 30)).toBe('Moderate humidity');
+    expect(air(44, 30)).toBe('Moderate moisture');
   });
 
   it('makes no comfort claim without a dew point, and shows nothing it does not have', () => {
-    const o = humidityOutlook(day(() => ({ dew: null })), current);
+    const o = humidityOutlook(day(() => ({ dew: null })), { ...current, humidity: null });
     expect(o.title).toBe('Humidity up to 50%');
     expect(o.comfort).toBeNull();
     expect(o.dewRange).toBeNull();
@@ -141,29 +169,47 @@ describe('humidityOutlook', () => {
 
 describe('snowOutlook', () => {
   it('says when later snow starts and stops, and which hour is snowiest', () => {
-    const s = snowOutlook(day((i) => (i >= 5 && i < 9 ? { snow: i === 7 ? 0.6 : 0.2 } : {})));
+    const s = snowOutlook(day((i) => (i >= 5 && i < 9 ? { snow: i === 7 ? 0.6 : 0.2 } : {})), 1.2);
     expect(s.title).toBe('Snow from 5 AM until 9 AM');
     expect(s.change).toEqual({ label: 'Snow starts', time: '2026-11-30T05:00' });
     expect(s.snowiest?.time).toBe('2026-11-30T07:00');
   });
 
   it('says when current snow ends, and that more follows', () => {
-    const s = snowOutlook(day((i) => (i < 2 || i === 10 ? { snow: 0.2 } : {})));
+    const s = snowOutlook(day((i) => (i < 2 || i === 10 ? { snow: 0.2 } : {})), 0.6);
     expect(s.title).toBe('Snow until 2 AM, more later');
     expect(s.change?.label).toBe('Snow ends');
   });
 
   it('gives no end time to snow that lasts past the 24 hours shown', () => {
-    const long = (from: number) => snowOutlook(Array.from({ length: 48 }, (_, i) => hour(i % 24, i >= from ? { snow: 0.1 } : {})));
+    const long = (from: number) => snowOutlook(Array.from({ length: 48 }, (_, i) => hour(i % 24, i >= from ? { snow: 0.1 } : {})), 1);
     expect(long(0).title).toBe('Snow all day');
     expect(long(0).change).toBeNull();
     expect(long(20).title).toBe('Snow from 8 PM');
   });
 
-  it('calls amounts too small for any hour a trace', () => {
-    const s = snowOutlook(day(() => ({ snow: 0.004 })));
-    expect(s.title).toBe('Only a trace of snow forecast');
-    expect(s.snowiest).toBeNull();
+  it('calls it a trace only when the total is tiny, and draws the bars either way', () => {
+    const show = (snow: number) => {
+      const hours = day(() => ({ snow }));
+      const box = document.createElement('div');
+      act(() => {
+        render(<StatStrip tiles={tiles(current, hours)} hours={hours} current={current} />, box);
+      });
+      act(() => box.querySelectorAll<HTMLButtonElement>('button.stat')[3]?.click());
+      return box;
+    };
+    const light = show(0.007);
+    expect(light.querySelector('.otitle')?.textContent).toBe('Light snow expected');
+    expect(light.querySelectorAll('button.stat')[3]?.textContent).toContain('Light');
+    expect(light.querySelector<HTMLElement>('.bar.flake')?.style.height).toBe('100%');
+    expect(light.textContent).toContain('tallest bar under 0.01 in');
+    // No hour counts as snowy, so none is named.
+    expect(light.textContent).toContain('Snowiest hour–');
+
+    const trace = show(0.002);
+    expect(trace.querySelector('.otitle')?.textContent).toBe('Only a trace of snow forecast');
+    expect(trace.querySelectorAll('button.stat')[3]?.textContent).toContain('Trace');
+    expect(trace.querySelector<HTMLElement>('.bar.flake')?.style.height).toBe('100%');
   });
 });
 

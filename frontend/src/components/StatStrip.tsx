@@ -79,7 +79,7 @@ function WindDetails({ hours, current }: { hours: Hour[]; current: Current }) {
 
 function HumidityDetails({ hours, current }: { hours: Hour[]; current: Current }) {
   const o = humidityOutlook(hours, current);
-  const at = (h: Hour | null) => (h ? `${fmtHour(h.time)} · ${Math.round(h.humidity as number)}%` : '–');
+  const at = (h: Hour | null) => (h ? `${h === o.hours[0] ? 'Now' : fmtHour(h.time)} · ${Math.round(h.humidity as number)}%` : '–');
   const range = o.dewRange;
   return (
     <>
@@ -106,21 +106,21 @@ function HumidityDetails({ hours, current }: { hours: Hour[]; current: Current }
 }
 
 function SnowDetails({ hours, total }: { hours: Hour[]; total: number | null }) {
-  const s = snowOutlook(hours);
-  const tallest = s.snowiest?.snow ?? null;
+  const s = snowOutlook(hours, total);
+  const tallest = s.snowiest ? fmtAmount(s.largest) : s.largest > 0 ? 'under 0.01 in' : null;
   return (
     <>
       <h2 class="otitle">{s.title}</h2>
-      <p class="osub">Snow each hour, next 24 hours{tallest === null ? '' : ` · tallest bar ${fmtAmount(tallest)}`}</p>
+      <p class="osub">Snow each hour, next 24 hours{tallest === null ? '' : ` · tallest bar ${tallest}`}</p>
       <div class="bars" role="img" aria-label={`${s.title}, ${fmtAmount(total)} in total`}>
         {s.hours.map((h) => (
-          <span key={h.time} class="bar flake" style={{ height: `${tallest === null ? 0 : ((h.snow ?? 0) / tallest) * 100}%` }} />
+          <span key={h.time} class="bar flake" style={{ height: `${((h.snow ?? 0) / (s.largest || 1)) * 100}%` }} />
         ))}
       </div>
       <Axis hours={s.hours} />
       <div class="sts">
         <Stat label="Snow total" value={fmtAmount(total)} />
-        <Stat label="Snowiest hour" value={s.snowiest ? `${fmtHour(s.snowiest.time)} · ${fmtAmount(tallest)}` : '–'} />
+        <Stat label="Snowiest hour" value={s.snowiest ? `${fmtHour(s.snowiest.time)} · ${tallest}` : '–'} />
         {s.change ? <Stat label={s.change.label} value={fmtHour(s.change.time)} /> : null}
       </div>
       <a class="olink" href="#/map">See radar on Map ›</a>

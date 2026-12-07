@@ -1,4 +1,4 @@
-import { chips, compass, fmtHour, peakWindDir, phaseEnd, phases } from './summary';
+import { airNow, chips, compass, fmtHour, peakWindDir, phaseEnd, phases, TRACE_SNOW } from './summary';
 import type { Current, Hour } from './types';
 
 const AHEAD = 24;
@@ -68,7 +68,9 @@ export function windOutlook(all: Hour[], current: Current) {
 const MUGGY_DEW = 65;
 /** Air this close to its dew point is nearly saturated: damp (°F). */
 const DAMP_GAP = 5;
-/** Air this far above its dew point is dry (°F). */
+/** Only air with a dew point below this can be called dry (°F). */
+const DRY_DEW = 50;
+/** Such air this far above its dew point is dry (°F). */
 const DRY_GAP = 30;
 /** With a dew point this low (cold air holds little water), a smaller gap is already dry. */
 const COLD_DRY_DEW = 30;
@@ -82,7 +84,7 @@ const AIR: Record<Air, { name: string; comfort: string }> = {
   muggy: { name: 'muggy', comfort: 'The air is sticky, and sweat is slow to dry.' },
   damp: { name: 'damp', comfort: 'The air is nearly saturated, so wet things dry slowly.' },
   dry: { name: 'dry air', comfort: 'Dry air can leave skin and lips feeling dry.' },
-  moderate: { name: 'moderate humidity', comfort: 'Neither muggy nor very dry.' },
+  moderate: { name: 'moderate moisture', comfort: 'Neither muggy nor damp.' },
 };
 
 /** How the air feels in an hour, from temperature and dew point; null without a dew point. */
@@ -93,7 +95,7 @@ function air(h: Hour): Air | null {
   const gap = Math.round(h.temp) - dew;
   if (dew >= MUGGY_DEW) return 'muggy';
   if (gap <= DAMP_GAP) return 'damp';
-  if (gap >= DRY_GAP || (dew <= COLD_DRY_DEW && gap >= COLD_DRY_GAP)) return 'dry';
+  if (dew < DRY_DEW && (gap >= DRY_GAP || (dew <= COLD_DRY_DEW && gap >= COLD_DRY_GAP))) return 'dry';
   return 'moderate';
 }
 
@@ -104,7 +106,7 @@ export function humidityOutlook(all: Hour[], current: Current) {
   const hours = all.slice(0, AHEAD);
   // The tile above shows the current reading, so "now" here does too.
   const first = hours[0];
-  if (first) hours[0] = { ...first, temp: current.temp, humidity: current.humidity ?? first.humidity };
+  if (first) hours[0] = { ...first, ...airNow(current, first) };
   const most = highest(hours, (h) => h.humidity);
   const least = highest(hours, (h) => (h.humidity === null ? null : -h.humidity));
   const dews = hours.map((h) => h.dew).filter((v): v is number => v !== null).map((v) => Math.round(v));
@@ -129,11 +131,11 @@ export function humidityOutlook(all: Hour[], current: Current) {
 }
 
 /** What the Snow card on Today says about the next 24 hours. */
-export function snowOutlook(all: Hour[]) {
+export function snowOutlook(all: Hour[], total: number | null) {
   const hours = all.slice(0, AHEAD);
   const [phase, another] = phases(all).filter((p) => p.kind === 'snow');
   // Amounts too small to make a snowy hour can still add up to a total on the tile.
-  let title = 'Only a trace of snow forecast';
+  let title = (total ?? 0) < TRACE_SNOW ? 'Only a trace of snow forecast' : 'Light snow expected';
   let change: { label: 'Snow starts' | 'Snow ends'; time: string } | null = null;
   if (phase) {
     const from = phase.start > 0 ? hours[phase.start]?.time : undefined;
@@ -145,6 +147,7 @@ export function snowOutlook(all: Hour[]) {
     if (time) change = { label: from ? 'Snow starts' : 'Snow ends', time };
   }
   const top = highest(hours, (h) => h.snow);
-  const snowiest = top && (top.snow ?? 0) >= 0.005 ? top : null;
-  return { hours, title, snowiest, change };
+  // The same floor as a snowy hour (`hourWet`), so the stat never names an hour the title does not count.
+  const snowiest = top && (top.snow ?? 0) >= 0.01 ? top : null;
+  return { hours, title, snowiest, change, largest: top?.snow ?? 0 };
 }
