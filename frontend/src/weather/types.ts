@@ -9,6 +9,8 @@ export interface Current {
   wind: number | null;
   gust: number | null;
   dir: number | null;
+  /** Set when the reading is a copy of a forecast hour, which has its own dew point. */
+  dew?: number | null;
 }
 
 export interface Hour {
