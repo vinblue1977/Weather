@@ -1,19 +1,11 @@
 import { useState } from 'preact/hooks';
 
 import { describeCode } from '../weather/codes';
-import { compass, fmtAmount, fmtHour } from '../weather/summary';
+import { compass, fmtAmount, fmtHour, isDaylight } from '../weather/summary';
 import type { Day, Hour } from '../weather/types';
 import { Stat } from './Stat';
 
 const SHOWN = 12;
-
-/** An hour is day when its half-hour mark falls between that date's sunrise and sunset; day when they are unknown. Times are local strings, so they compare. */
-function isDaylight(time: string, days: Day[]): boolean {
-  const day = days.find((d) => time.startsWith(d.date));
-  if (!day?.sunrise || !day.sunset) return true;
-  const mid = `${time.slice(0, 13)}:30`;
-  return mid >= day.sunrise && mid < day.sunset;
-}
 
 function whole(v: number | null, unit: string): string {
   return v === null ? '–' : `${Math.round(v)}${unit}`;

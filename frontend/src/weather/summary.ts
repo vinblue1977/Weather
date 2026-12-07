@@ -30,6 +30,14 @@ export function fmtClock(time: string | null): string {
   return `${h12}:${m[2]} ${hour < 12 ? 'AM' : 'PM'}`;
 }
 
+/** An hour is day when its half-hour mark falls between that date's sunrise and sunset; day when they are unknown. Times are local strings, so they compare. */
+export function isDaylight(time: string, days: Day[]): boolean {
+  const day = days.find((d) => time.startsWith(d.date));
+  if (!day?.sunrise || !day.sunset) return true;
+  const mid = `${time.slice(0, 13)}:30`;
+  return mid >= day.sunrise && mid < day.sunset;
+}
+
 /** The hours that fall on a local date (`YYYY-MM-DD`), in order. */
 export function dayHours(all: Hour[], date: string): Hour[] {
   return all.filter((h) => h.time.startsWith(`${date}T`));

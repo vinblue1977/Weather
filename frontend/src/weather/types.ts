@@ -53,6 +53,8 @@ export interface Day {
 export interface Forecast {
   /** When this data was fetched, ms since epoch. */
   fetchedAt: number;
+  /** Seconds the place is ahead of UTC; absent in forecasts saved before it was kept. */
+  utcOffset?: number;
   current: Current;
   /** Starts at the current hour. */
   hours: Hour[];

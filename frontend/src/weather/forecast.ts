@@ -170,7 +170,8 @@ export function parseForecast(json: unknown, now: number): Forecast {
   }));
 
   if (hours.length < 6 || days.length < 1) throw new WeatherError('bad-response');
-  return { fetchedAt: now, current, hours, allHours: all, days };
+  const utcOffset = optScalar(json, 'utc_offset_seconds') ?? undefined;
+  return { fetchedAt: now, utcOffset, current, hours, allHours: all, days };
 }
 
 export async function fetchForecast(
