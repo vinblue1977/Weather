@@ -33,7 +33,7 @@ describe('StatStrip', () => {
     const hours = day();
     const box = document.createElement('div');
     act(() => {
-      render(<StatStrip tiles={tiles(current, hours)} hours={hours} />, box);
+      render(<StatStrip tiles={tiles(current, hours)} hours={hours} current={current} />, box);
     });
     const [rain, wind] = [...box.querySelectorAll<HTMLButtonElement>('button.stat')];
     const region = () => box.querySelector('[role="region"]');
@@ -72,6 +72,13 @@ describe('rainOutlook', () => {
     expect(rainOutlook(day((i) => (i === 4 ? { pop: 80, snow: 0.3 } : {}))).title).toBe('Snow from 4 AM');
   });
 
+  it('gives no end time to rain that lasts past the 24 hours shown', () => {
+    const hours = Array.from({ length: 48 }, (_, i) => hour(i % 24, { pop: 90, rain: 0.1 }));
+    const r = rainOutlook(hours);
+    expect(r.title).toBe('Rain all day');
+    expect(r.change).toBeNull();
+  });
+
   it('does not call a chance of rain dry, and does not call unknown data dry', () => {
     expect(rainOutlook(day(() => ({ pop: 40 }))).title).toBe('Rain possible, up to 40% chance');
     expect(rainOutlook(day()).title).toBe('No rain expected');
@@ -80,15 +87,21 @@ describe('rainOutlook', () => {
 });
 
 describe('windOutlook', () => {
+  it("counts the current reading, so it never shows less than the tile", () => {
+    const w = windOutlook(day(), { ...current, gust: 42 });
+    expect(w.title).toBe('Gusts up to 42 mph now');
+    expect(w.gust).toBe(42);
+  });
+
   it('names the top gust, its hour and the direction of the strongest wind', () => {
-    const w = windOutlook(day((i) => (i === 7 ? { wind: 18, gust: 31, dir: 315 } : {})));
+    const w = windOutlook(day((i) => (i === 7 ? { wind: 18, gust: 31, dir: 315 } : {})), current);
     expect(w.title).toBe('Gusts up to 31 mph around 7 AM');
     expect(w.from).toBe('NW');
     expect(w.scale).toBe(31);
   });
 
   it('falls back to wind speed without gusts, and says so when there is neither', () => {
-    expect(windOutlook(day(() => ({ gust: null }))).title).toBe('Wind up to 5 mph now');
-    expect(windOutlook(day(() => ({ wind: null, gust: null }))).title).toBe('No wind forecast to show');
+    expect(windOutlook(day(() => ({ gust: null })), { ...current, gust: null }).title).toBe('Wind up to 5 mph now');
+    expect(windOutlook(day(() => ({ wind: null, gust: null })), { ...current, wind: null, gust: null }).title).toBe('No wind forecast to show');
   });
 });

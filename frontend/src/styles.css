@@ -253,6 +253,7 @@ button.stat:focus-visible { outline-offset: -2px; }
 .stat.on small, .stat.on .sl, .stat.on .sn, .stat.on .more { color: #d6e4ff; }
 button.stat > span { display: block; }
 .stat .more { font-size: .875rem; color: var(--blue); margin-top: 6px; }
+.stat .more .chev { width: auto; margin-left: 3px; color: inherit; }
 .card h2.otitle { color: var(--ink); font-size: 1.125rem; font-weight: 600; margin: 0; }
 .osub { color: var(--mute); font-size: .9375rem; margin-top: 4px; }
 .key { display: inline-block; width: .7em; height: .7em; border-radius: 2px; }

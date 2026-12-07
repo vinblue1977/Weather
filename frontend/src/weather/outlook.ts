@@ -1,5 +1,5 @@
-import { chips, compass, fmtHour, peakWindDir, phases } from './summary';
-import type { Hour } from './types';
+import { chips, compass, fmtHour, peakWindDir, phaseEnd, phases } from './summary';
+import type { Current, Hour } from './types';
 
 const AHEAD = 24;
 /** Below this chance, with nothing forecast to fall, the card says no rain is expected. */
@@ -28,17 +28,29 @@ export function rainOutlook(all: Hour[]) {
   // When the rain showing now stops, or when the next rain starts.
   let change: { label: 'Rain ends' | 'Rain starts'; time: string } | null = null;
   if (phase) {
-    const time = phase.start > 0 ? hours[phase.start]?.time : hours[phase.end]?.time;
+    const time = phase.start > 0 ? hours[phase.start]?.time : phaseEnd(all, phase);
     if (time) change = { label: phase.start > 0 ? 'Rain starts' : 'Rain ends', time };
   }
   const top = highest(hours, (h) => h.rain);
   const wettest = top && (top.rain ?? 0) >= 0.005 ? top : null;
-  return { hours, title, peakChance, wettest, change };
+  // A wet hour can come from the weather code alone, with no amount to measure.
+  return { hours, title, peakChance, wettest, change, wet: phase !== undefined };
 }
 
 /** What the Wind card on Today says about the next 24 hours. */
-export function windOutlook(all: Hour[]) {
+export function windOutlook(all: Hour[], current: Current) {
   const hours = all.slice(0, AHEAD);
+  // The tile above counts the current reading, so "now" here does too.
+  const first = hours[0];
+  if (first) {
+    const stronger = (current.wind ?? -1) > (first.wind ?? -1);
+    hours[0] = {
+      ...first,
+      wind: stronger ? current.wind : first.wind,
+      dir: stronger ? (current.dir ?? first.dir) : first.dir,
+      gust: (current.gust ?? -1) > (first.gust ?? -1) ? current.gust : first.gust,
+    };
+  }
   const windiest = highest(hours, (h) => h.wind);
   const gustiest = highest(hours, (h) => h.gust);
   const wind = windiest?.wind ?? null;

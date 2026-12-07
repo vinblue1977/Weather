@@ -70,6 +70,7 @@ describe('MapScreen', () => {
   it('starts with the wind layer on when the link asks for it', () => {
     location.hash = '#/map?layer=wind';
     mount(<MapScreen />);
+    expect(location.hash).toBe('#/map');
     location.hash = '';
 
     expect([...box.querySelectorAll('.legrow b')].map((b) => b.textContent)).toContain('Wind');

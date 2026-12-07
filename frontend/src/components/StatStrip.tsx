@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks';
 
 import { rainOutlook, windOutlook } from '../weather/outlook';
 import { fmtAmount, fmtHour, type Tiles } from '../weather/summary';
-import type { Hour } from '../weather/types';
+import type { Current, Hour } from '../weather/types';
 import { Stat } from './Stat';
 
 type Panel = 'rain' | 'wind';
@@ -21,6 +21,7 @@ function Axis({ hours }: { hours: Hour[] }) {
 
 function RainDetails({ hours, total }: { hours: Hour[]; total: number | null }) {
   const r = rainOutlook(hours);
+  const trace = r.wet && total !== null && total < 0.005;
   return (
     <>
       <h2 class="otitle">{r.title}</h2>
@@ -32,8 +33,8 @@ function RainDetails({ hours, total }: { hours: Hour[]; total: number | null }) 
       </div>
       <Axis hours={r.hours} />
       <div class="sts">
-        <Stat label="Rain total" value={fmtAmount(total)} />
-        <Stat label="Wettest hour" value={r.wettest ? `${fmtHour(r.wettest.time)} · ${fmtAmount(r.wettest.rain)}` : total === null ? '–' : 'None'} />
+        <Stat label="Rain total" value={trace ? 'Trace' : fmtAmount(total)} />
+        <Stat label="Wettest hour" value={r.wettest ? `${fmtHour(r.wettest.time)} · ${fmtAmount(r.wettest.rain)}` : total === null || trace ? '–' : 'None'} />
         {r.change ? <Stat label={r.change.label} value={fmtHour(r.change.time)} /> : null}
       </div>
       <a class="olink" href="#/map">See radar on Map ›</a>
@@ -41,8 +42,8 @@ function RainDetails({ hours, total }: { hours: Hour[]; total: number | null }) 
   );
 }
 
-function WindDetails({ hours }: { hours: Hour[] }) {
-  const w = windOutlook(hours);
+function WindDetails({ hours, current }: { hours: Hour[]; current: Current }) {
+  const w = windOutlook(hours, current);
   const pct = (v: number | null) => `${((v ?? 0) / (w.scale || 1)) * 100}%`;
   return (
     <>
@@ -70,14 +71,14 @@ function WindDetails({ hours }: { hours: Hour[] }) {
 }
 
 /** Rain, wind, humidity and snow in one row. Tapping Rain or Wind opens its next 24 hours below; one at a time. */
-export function StatStrip({ tiles: t, hours }: { tiles: Tiles; hours: Hour[] }) {
+export function StatStrip({ tiles: t, hours, current }: { tiles: Tiles; hours: Hour[]; current: Current }) {
   const [open, setOpen] = useState<Panel | null>(null);
   const tap = (panel: Panel, children: ComponentChildren) => {
     const on = open === panel;
     return (
       <button type="button" class={on ? 'stat on' : 'stat'} aria-expanded={on} aria-controls={on ? 'stat-details' : undefined} onClick={() => setOpen(on ? null : panel)}>
         {children}
-        <span class="more">{on ? 'Close' : 'Details'} <span aria-hidden="true">{on ? '⌃' : '⌄'}</span></span>
+        <span class="more">{on ? 'Close' : 'Details'} <span class={on ? 'chev up' : 'chev'} aria-hidden="true">›</span></span>
       </button>
     );
   };
@@ -113,7 +114,7 @@ export function StatStrip({ tiles: t, hours }: { tiles: Tiles; hours: Hour[] }) 
       </section>
       {open ? (
         <div class="card" id="stat-details" role="region" aria-label={open === 'rain' ? 'Rain details' : 'Wind details'}>
-          {open === 'rain' ? <RainDetails hours={hours} total={t.rainIn} /> : <WindDetails hours={hours} />}
+          {open === 'rain' ? <RainDetails hours={hours} total={t.rainIn} /> : <WindDetails hours={hours} current={current} />}
         </div>
       ) : null}
     </>

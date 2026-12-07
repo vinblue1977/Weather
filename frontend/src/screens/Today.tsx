@@ -81,7 +81,7 @@ function Body({ f }: { f: Forecast }) {
         <Facts facts={summaryFacts(cond.label, f.current.feels, today)} />
       </section>
 
-      <StatStrip tiles={t} hours={f.hours} />
+      <StatStrip tiles={t} hours={f.hours} current={f.current} />
 
       <section class="card">
         <h2>Next hours</h2>
