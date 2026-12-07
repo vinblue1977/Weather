@@ -248,6 +248,26 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--blue); outline-
 .stat .stat-v small { font-size: .9375rem; color: var(--mute); font-weight: 400; }
 .stat .sl { font-size: .9375rem; color: var(--mute); margin-top: 2px; }
 .stat .sn { font-size: .875rem; color: var(--mute); margin-top: 2px; }
+button.stat:focus-visible { outline-offset: -2px; }
+.stat.on { background: var(--active); }
+.stat.on small, .stat.on .sl, .stat.on .sn, .stat.on .more { color: #d6e4ff; }
+button.stat > span { display: block; }
+.stat .more { font-size: .875rem; color: var(--blue); margin-top: 6px; }
+.stat .more .chev { width: auto; margin-left: 3px; color: inherit; }
+.card h2.otitle { color: var(--ink); font-size: 1.125rem; font-weight: 600; margin: 0; }
+.osub { color: var(--mute); font-size: .9375rem; margin-top: 4px; }
+.key { display: inline-block; width: .7em; height: .7em; border-radius: 2px; }
+.key.speed, .bar.speed { background: var(--blue); }
+.key.peak, .bar.peak { background: #3d4f75; }
+.bars { display: flex; align-items: flex-end; gap: 3px; height: 90px; margin-top: 14px; }
+.bars > .bar { flex: 1; }
+.bar { display: block; border-radius: 3px; }
+.bar.wet { background: var(--rain); }
+.barbox { flex: 1; position: relative; height: 100%; }
+.barbox .bar { position: absolute; left: 0; right: 0; bottom: 0; }
+.axis { display: flex; margin: 6px 0 12px; font-size: .875rem; color: var(--mute); }
+.axis span { flex: 1; white-space: nowrap; }
+.olink { display: flex; align-items: flex-end; min-height: 44px; color: var(--blue); text-decoration: none; }
 .hours { display: flex; gap: 6px; overflow-x: auto; list-style: none; padding: 0 0 4px; margin: 0; }
 .hr { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: none; min-width: 3.25rem; padding: 8px 4px; border-radius: 16px; font-size: 1.0625rem; }
 .hr.on { background: var(--active); }

@@ -6,6 +6,7 @@ import { Facts } from '../components/Facts';
 import { ForecastDay } from '../components/ForecastDay';
 import { HourStrip } from '../components/HourStrip';
 import { OfflineNotice } from '../components/OfflineNotice';
+import { StatStrip } from '../components/StatStrip';
 import { useActiveAlerts, useCities, useForecasts, useOnline } from '../hooks';
 import { alertsOfflineText, offlineText } from '../offlineCache';
 import { describeCode } from '../weather/codes';
@@ -80,30 +81,7 @@ function Body({ f }: { f: Forecast }) {
         <Facts facts={summaryFacts(cond.label, f.current.feels, today)} />
       </section>
 
-      <section class="stats" aria-label="Rain, wind and humidity">
-        <div class="stat">
-          <div class="stat-v">{t.rainChance ?? '–'}<small>%</small></div>
-          <div class="sl">Rain next 24 h</div>
-          {t.rainIn === null ? null : <div class="sn">{t.rainIn} in</div>}
-        </div>
-        <div class="stat">
-          <div class="stat-v">{t.windNow ?? '–'}<small> mph</small></div>
-          <div class="sl">{t.windDir ? `Wind ${t.windDir}` : 'Wind'}</div>
-          {t.gust === null ? null : <div class="sn">Gusts {t.gust} mph</div>}
-        </div>
-        <div class="stat">
-          <div class="stat-v">{t.humidity ?? '–'}<small>%</small></div>
-          <div class="sl">Humidity</div>
-          {t.dew === null ? null : <div class="sn">Dew point {t.dew}°</div>}
-        </div>
-        {t.snowIn !== null && t.snowIn > 0 ? (
-          <div class="stat">
-            <div class="stat-v">{t.snowIn}<small> in</small></div>
-            <div class="sl">Snow</div>
-            <div class="sn">{t.snowWhen}</div>
-          </div>
-        ) : null}
-      </section>
+      <StatStrip tiles={t} hours={f.hours} current={f.current} />
 
       <section class="card">
         <h2>Next hours</h2>

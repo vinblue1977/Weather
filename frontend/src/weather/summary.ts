@@ -127,6 +127,12 @@ export function phases(hours: Hour[]): Phase[] {
   return out;
 }
 
+/** When a phase stops; undefined when it is still falling past the 24-hour window or the forecast runs out. */
+export function phaseEnd(hours: Hour[], p: Phase): string | undefined {
+  const next = hours[p.end];
+  return next && hourWet(next) !== p.kind ? next.time : undefined;
+}
+
 /** "Rain until 8 PM", "Snow from 8 PM": one chip per phase, at most one per kind. */
 export function chips(hours: Hour[]): { kind: 'rain' | 'snow'; text: string }[] {
   const seen = new Set<string>();
@@ -135,7 +141,7 @@ export function chips(hours: Hour[]): { kind: 'rain' | 'snow'; text: string }[] 
     if (seen.has(p.kind)) continue;
     seen.add(p.kind);
     const label = p.kind === 'rain' ? 'Rain' : 'Snow';
-    const endTime = hours[p.end]?.time;
+    const endTime = phaseEnd(hours, p);
     if (p.start <= 0) out.push({ kind: p.kind, text: endTime ? `${label} until ${fmtHour(endTime)}` : `${label} all day` });
     else out.push({ kind: p.kind, text: `${label} from ${fmtHour(hours[p.start]?.time ?? '')}` });
   }
@@ -231,7 +237,7 @@ export function tiles(current: Current, hours: Hour[]): Tiles {
   let snowWhen = 'None expected';
   if (snow) {
     const from = snow.start <= 0 ? 'Now' : fmtHour(hours[snow.start]?.time ?? '');
-    const to = hours[snow.end]?.time;
+    const to = phaseEnd(hours, snow);
     snowWhen = to ? `${from} – ${fmtHour(to)}` : `From ${from}`;
   }
   return {
