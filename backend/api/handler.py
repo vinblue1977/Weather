@@ -5,7 +5,7 @@ The server keeps only the SHA-256 of it, and every key it reads or writes derive
 ever reach its own data. No or malformed ID: 400. A well-formed ID nobody registered: 403.
 
   PUT    /device              register (idempotent); 201 when new, 200 when it already existed
-  DELETE /device              forget this device: settings, subscription and cities
+  DELETE /device              delete all data held for this device: settings, subscription, cities, alert records
   GET    /settings            {minSeverity, allClear, notifications}
   PUT    /settings            {minSeverity?: Moderate|Severe|Extreme, allClear?: bool}
   PUT    /subscription        a PushSubscription JSON: {endpoint, keys: {p256dh, auth}}
@@ -38,6 +38,7 @@ from alerts.model import (
     DEFAULT_MIN_SEVERITY,
     INACTIVE_DEVICE_DAYS,
     INDEX,
+    KIND_ALERTS,
     KIND_CITIES,
     KIND_DEVICES,
     MAX_CITIES,
@@ -45,6 +46,7 @@ from alerts.model import (
     MIN_SEVERITIES,
     city_id,
     device_pk,
+    forget_sent,
     point_key,
 )
 from push.notify import notify
@@ -297,13 +299,37 @@ def register(pk: str, profile: dict[str, Any], event: dict[str, Any], now: int) 
     return 201, _settings(profile)
 
 
-def delete_device(pk: str, profile: dict[str, Any], event: dict[str, Any], now: int) -> tuple[int, Any]:
-    table = _table()
-    keys = table.query(KeyConditionExpression=Key("PK").eq(pk), ProjectionExpression="PK, SK")["Items"]
+def _forget_alert_records(table: Any, pk: str) -> None:
+    """The open alerts remember which devices were sent them (so nothing is sent twice): take this device out of each."""
+    kwargs: dict[str, Any] = {"IndexName": INDEX, "KeyConditionExpression": Key("gsi1pk").eq(KIND_ALERTS)}
+    while True:
+        page = table.query(**kwargs)
+        for state in page["Items"]:
+            if pk in state.get("sent", {}):
+                forget_sent(table, {"PK": state["PK"], "SK": state["SK"]}, pk)
+        if "LastEvaluatedKey" not in page:
+            return
+        kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+
+def _delete_cities(table: Any, pk: str) -> None:
+    mine = Key("PK").eq(pk) & Key("SK").begins_with("CITY#")
+    keys = table.query(KeyConditionExpression=mine, ProjectionExpression="PK, SK", ConsistentRead=True)["Items"]
     with table.batch_writer() as batch:
         for key in keys:
             batch.delete_item(Key=key)
-    _release(table, DEVICES_COUNTER)
+
+
+def delete_device(pk: str, profile: dict[str, Any], event: dict[str, Any], now: int) -> tuple[int, Any]:
+    table = _table()
+    # Cities first: without them the poller no longer counts this device, so removing it from the alert records cannot
+    # make it send an open warning again. The profile goes last: if anything before it fails, the device is still known
+    # and asking again finishes the job.
+    _delete_cities(table, pk)
+    _forget_alert_records(table, pk)
+    if table.delete_item(Key={"PK": pk, "SK": "PROFILE"}, ReturnValues="ALL_OLD").get("Attributes"):
+        _release(table, DEVICES_COUNTER)
+    _delete_cities(table, pk)  # one added meanwhile; with the profile gone, no more can be
     return 204, None
 
 
@@ -436,8 +462,31 @@ def add_city(pk: str, profile: dict[str, Any], event: dict[str, Any], now: int) 
     }
     if alerts:
         item |= {"gsi1pk": KIND_CITIES, "gsi1sk": f"{pk}#CITY#{cid}"}
-    table.put_item(Item=item)
+    _put_if_registered(table, item)
     return 201, _city(item)
+
+
+def _put_if_registered(table: Any, item: dict[str, Any]) -> None:
+    """Writes the item only while the device still exists, so a request that overlaps "Delete my data" leaves nothing."""
+    client = table.meta.client
+    try:
+        client.transact_write_items(
+            TransactItems=[
+                {
+                    "ConditionCheck": {
+                        "TableName": table.name,
+                        "Key": {"PK": item["PK"], "SK": "PROFILE"},
+                        "ConditionExpression": "attribute_exists(PK)",
+                    }
+                },
+                {"Put": {"TableName": table.name, "Item": item}},
+            ]
+        )
+    except client.exceptions.TransactionCanceledException as exc:
+        if exc.response.get("CancellationReasons", [{}])[0].get("Code") != "ConditionalCheckFailed":
+            raise
+        # Not 403: the app answers that by registering the device again.
+        raise HttpError(409, "This device's data was deleted") from None
 
 
 def patch_city(pk: str, profile: dict[str, Any], event: dict[str, Any], now: int, cid: str) -> tuple[int, Any]:

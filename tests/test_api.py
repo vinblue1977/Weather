@@ -187,6 +187,100 @@ def test_deleting_a_device_removes_everything_it_had(table, device):
     assert call("GET", "/settings", device=device)[0] == 403
 
 
+def alert_record(table: Any, alert_id: str, *devices: str) -> dict[str, str]:
+    """An open alert as the poller stores it, already sent to these devices."""
+    key = {"PK": f"ALERT#{alert_id}", "SK": "STATE"}
+    sent = {device_pk(d): {"severity": "Severe", "urgency": "Immediate", "sent": NOW, "ends": NOW + DAY} for d in devices}
+    table.put_item(Item={**key, "sent": sent, "gsi1pk": "ALERTS", "gsi1sk": alert_id})
+    return key
+
+
+def test_deleting_a_device_takes_it_out_of_the_alert_records_and_nobody_else(table, device):
+    other = new_id()
+    call("PUT", "/device", device=other)
+    call("POST", "/cities", city(), other)
+    both = alert_record(table, "A1", device, other)
+    mine = alert_record(table, "A2", device)
+    assert call("DELETE", "/device", device=device) == (204, None)
+    assert set(table.get_item(Key=both)["Item"]["sent"]) == {device_pk(other)}
+    assert table.get_item(Key=mine)["Item"]["sent"] == {}
+    assert device_pk(device) not in str(table.scan()["Items"])
+    assert len(call("GET", "/cities", device=other)[1]) == 1
+
+
+def test_every_page_of_alert_records_is_cleaned(table, device, monkeypatch):
+    keys = [alert_record(table, f"A{i}", device) for i in range(3)]
+    query = table.query
+    monkeypatch.setattr(table, "query", lambda **kw: query(**kw, **({"Limit": 1} if "IndexName" in kw else {})))
+    assert call("DELETE", "/device", device=device)[0] == 204
+    assert all(table.get_item(Key=k)["Item"]["sent"] == {} for k in keys)
+
+
+def test_a_delete_that_fails_part_way_can_be_asked_again(table, device, monkeypatch):
+    call("POST", "/cities", city(), device)
+
+    def broken() -> Any:
+        raise RuntimeError("throttled")
+
+    with monkeypatch.context() as m:
+        m.setattr(table, "batch_writer", broken)
+        assert call("DELETE", "/device", device=device)[0] == 500
+    assert call("DELETE", "/device", device=device)[0] == 204
+    assert table.query(KeyConditionExpression=Key("PK").eq(device_pk(device)))["Items"] == []
+
+
+def test_deleting_a_device_frees_exactly_one_slot(table, device):
+    call("PUT", "/device", device=new_id())
+    call("DELETE", "/device", device=device)
+    assert table.get_item(Key={"PK": "STATS#devices", "SK": "COUNT"})["Item"]["n"] == 1
+
+
+def test_a_city_added_while_the_device_is_being_deleted_is_not_kept(table, device, monkeypatch):
+    profile = table.get_item(Key={"PK": device_pk(device), "SK": "PROFILE"})["Item"]
+    assert call("DELETE", "/device", device=device)[0] == 204
+    monkeypatch.setattr(api, "_profile", lambda pk: profile)  # the request had passed the check before the delete
+    assert call("POST", "/cities", city(), device)[0] == 409
+    assert table.query(KeyConditionExpression=Key("PK").eq(device_pk(device)))["Items"] == []
+
+
+def test_a_city_written_just_before_the_profile_goes_is_swept_up(table, device, monkeypatch):
+    forget = api._forget_alert_records
+
+    def add_meanwhile(t: Any, pk: str) -> None:
+        assert call("POST", "/cities", city(), device)[0] == 201
+        forget(t, pk)
+
+    monkeypatch.setattr(api, "_forget_alert_records", add_meanwhile)
+    assert call("DELETE", "/device", device=device)[0] == 204
+    assert table.query(KeyConditionExpression=Key("PK").eq(device_pk(device)))["Items"] == []
+
+
+def test_other_transaction_failures_are_not_reported_as_a_deleted_device(table, device, monkeypatch):
+    client = table.meta.client
+
+    def conflict(**kwargs: Any) -> None:
+        raise client.exceptions.TransactionCanceledException(
+            {"Error": {"Code": "TransactionCanceledException"}, "CancellationReasons": [{"Code": "TransactionConflict"}]},
+            "TransactWriteItems",
+        )
+
+    monkeypatch.setattr(client, "transact_write_items", conflict)
+    assert call("POST", "/cities", city(), device)[0] == 500
+
+
+def test_cities_are_deleted_before_the_alert_records(table, device, monkeypatch):
+    """Otherwise a poller run in between would see a watched city with no record, and send the warning again."""
+    call("POST", "/cities", city(), device)
+    seen: list[list[Any]] = []
+
+    def check(t: Any, pk: str) -> None:
+        seen.append(t.query(KeyConditionExpression=Key("PK").eq(pk) & Key("SK").begins_with("CITY#"))["Items"])
+
+    monkeypatch.setattr(api, "_forget_alert_records", check)
+    assert call("DELETE", "/device", device=device)[0] == 204
+    assert seen == [[]]
+
+
 # --- request bodies -----------------------------------------------------------------------------------------------------
 
 

@@ -4,7 +4,7 @@ import type { City } from './cities';
 import { cityStore, loadAlerts, loadForecast, offlineCache } from './data';
 import { isFresh } from './offlineCache';
 import { startRefresh } from './refresh';
-import { alertsOn, pushFlag } from './runtime';
+import { alertsOn, deletion, pushFlag } from './runtime';
 import type { WeatherAlert } from './weather/alerts';
 import type { Forecast } from './weather/types';
 import { upToDate } from './weather/upToDate';
@@ -120,6 +120,16 @@ export function useAlertsOn(): boolean {
     };
   }, []);
   return on;
+}
+
+/** True while "Delete my data" is running, including when the screen was left and opened again. */
+export function useDeleting(): boolean {
+  const [deleting, setDeleting] = useState(deletion.get());
+  useEffect(() => {
+    setDeleting(deletion.get());
+    return deletion.subscribe(() => setDeleting(deletion.get()));
+  }, []);
+  return deleting;
 }
 
 export interface ActiveAlerts {

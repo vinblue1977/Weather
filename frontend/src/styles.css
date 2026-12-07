@@ -215,6 +215,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--blue); outline-
 
 .enable .plain { font-size: 1rem; line-height: 1.5; color: #d3d8e0; }
 .btn:disabled { opacity: .6; }
+.btn.danger { background: rgba(255, 77, 79, .16); color: #ffb4ab; }
+.btnrow { display: flex; flex-wrap: wrap; gap: 10px; }
+.warn { font-size: 0.9375rem; line-height: 1.5; margin-top: 10px; }
 .problem { margin-top: 10px; font-size: 0.9688rem; color: #ffb4ab; }
 
 .card.flush { padding: 4px 16px; margin-top: 6px; }

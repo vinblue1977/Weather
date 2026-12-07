@@ -11,6 +11,7 @@ A sparse index (`ByKind`: gsi1pk/gsi1sk) holds the cities with alerts on (gsi1pk
 """
 
 import hashlib
+from typing import Any
 
 INDEX = "ByKind"
 KIND_CITIES = "CITIES"
@@ -33,6 +34,19 @@ DEFAULT_MIN_SEVERITY = "Severe"
 def device_pk(device_id: str) -> str:
     """The server keeps only this hash of the device's secret ID."""
     return "DEVICE#" + hashlib.sha256(device_id.encode()).hexdigest()
+
+
+def forget_sent(table: Any, alert_key: dict[str, str], pk: str) -> None:
+    """Removes one device from an alert's record of who was sent it, if the record still exists."""
+    try:
+        table.update_item(
+            Key=alert_key,
+            UpdateExpression="REMOVE sent.#device",
+            ConditionExpression="attribute_exists(PK)",
+            ExpressionAttributeNames={"#device": pk},
+        )
+    except table.meta.client.exceptions.ConditionalCheckFailedException:
+        pass  # the alert was closed meanwhile
 
 
 def point_key(lat: float, lon: float) -> str:

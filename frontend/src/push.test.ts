@@ -179,3 +179,20 @@ describe('push flag', () => {
     expect(createPushFlag(null).get()).toBe(false);
   });
 });
+
+describe('the alerts-on flag across windows', () => {
+  it('follows a change made in another window, and tells the screens', () => {
+    let saved = '1';
+    let notify: (e: { key: string | null }) => void = () => {};
+    vi.stubGlobal('addEventListener', (_: string, fn: typeof notify) => (notify = fn));
+    const flag = createPushFlag({ getItem: () => saved, setItem: () => {} });
+    const seen: boolean[] = [];
+    flag.subscribe(() => seen.push(flag.get()));
+    saved = '0';
+    notify({ key: 'weather.cities.v1' });
+    expect(flag.get()).toBe(true);
+    notify({ key: 'weather.push.v1' });
+    expect(seen).toEqual([false]);
+    vi.unstubAllGlobals();
+  });
+});

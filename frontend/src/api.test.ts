@@ -82,3 +82,58 @@ describe('device API client', () => {
     });
   });
 });
+
+describe('deleting this device', () => {
+  const make = (fetcher: typeof fetch, mayRegister?: () => boolean) => createApi(fetcher, 'https://api.example.com', ID, mayRegister);
+  const sent = (fetcher: ReturnType<typeof vi.fn>) => fetcher.mock.calls.map((c) => `${(c[1] as RequestInit).method} ${new URL(c[0] as string).pathname}`);
+
+  it('sends DELETE /device as this device, and nothing can be sent afterwards', async () => {
+    const fetcher = vi.fn().mockResolvedValue(reply(204));
+    const api = make(fetcher);
+    await api.forget();
+    await expect(api.register()).rejects.toMatchObject({ status: 0 });
+    await expect(api.listCities()).rejects.toMatchObject({ status: 0 });
+    expect(sent(fetcher)).toEqual(['DELETE /device']);
+    expect((fetcher.mock.calls[0] as [string, RequestInit])[1].headers).toMatchObject({ Authorization: `Bearer ${ID}` });
+  });
+
+  it('waits for a running request, including its re-registration, before deleting', async () => {
+    let answer: (r: Response) => void = () => {};
+    const fetcher = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => (answer = resolve)))
+      .mockResolvedValueOnce(reply(201, settings))
+      .mockResolvedValueOnce(reply(200, []))
+      .mockResolvedValueOnce(reply(204));
+    const api = make(fetcher);
+    const listing = api.listCities();
+    const deleting = api.forget();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    answer(reply(403, { error: 'Unknown device' }));
+    await Promise.all([listing, deleting]);
+    expect(sent(fetcher)).toEqual(['GET /cities', 'PUT /device', 'GET /cities', 'DELETE /device']);
+  });
+
+  it('counts "Unknown device" as nothing stored', async () => {
+    const fetcher = vi.fn().mockResolvedValue(reply(403, { error: 'Unknown device' }));
+    await expect(make(fetcher).forget()).resolves.toBeUndefined();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['offline', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['a server error', () => Promise.resolve(reply(500, { error: 'Something went wrong' }))],
+    ['some other 403', () => Promise.resolve(reply(403, { Message: 'Forbidden' }))],
+  ])('fails on %s, and the client keeps working', async (_, first) => {
+    const fetcher = vi.fn().mockImplementationOnce(first).mockResolvedValue(reply(200, []));
+    const api = make(fetcher);
+    await expect(api.forget()).rejects.toBeInstanceOf(ApiError);
+    await expect(api.listCities()).resolves.toEqual([]);
+  });
+
+  it('does not register again when the ID has been discarded elsewhere', async () => {
+    const fetcher = vi.fn().mockResolvedValue(reply(403, { error: 'Unknown device' }));
+    await expect(make(fetcher, () => false).listCities()).rejects.toMatchObject({ status: 403 });
+    expect(sent(fetcher)).toEqual(['GET /cities']);
+  });
+});

@@ -87,7 +87,6 @@ No login (device-based); repo name `Weather`/visibility; AWS region us-east-2 as
 - **Map:** Rain/Snow/Wind/Alerts toggles (radar already shows rain and snow together), pinch zoom, component tests for the map screens.
 - **Alerts:** an Earlier/history section (needs a backend endpoint to store history).
 - **Settings:** a Units section (low value for a US-only app).
-- **Privacy:** a "delete my data" button that removes the device and its cities from the server. Turning alerts off today removes only the push subscription; the rest expires after 90 days.
 - **Polish:** component tests (needs jsdom as a new dev dependency), real-device checks.
 - **Housekeeping:** a read-only free-tier and budget check (needs an AWS sign-in), and removing leftover agent worktrees under `.claude/worktrees`.
 

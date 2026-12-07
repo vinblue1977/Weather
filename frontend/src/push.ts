@@ -6,12 +6,22 @@ const FLAG = 'weather.push.v1';
 /** "1" when the person turned alerts on here. The server holds the subscription; this only says we should keep it alive. */
 export function createPushFlag(storage: Store | null) {
   const listeners = new Set<() => void>();
-  let on = false;
-  try {
-    on = storage?.getItem(FLAG) === '1';
-  } catch {
-    on = false;
-  }
+  const read = () => {
+    try {
+      return storage?.getItem(FLAG) === '1';
+    } catch {
+      return false;
+    }
+  };
+  let on = read();
+  // Another window turned alerts on or off (or deleted this device's data): showing the old answer here would leave
+  // someone believing they will be warned.
+  globalThis.addEventListener?.('storage', (e) => {
+    const { key } = e as StorageEvent;
+    if (key !== FLAG && key !== null) return;
+    on = read();
+    listeners.forEach((l) => l());
+  });
   return {
     get: () => on,
     set(value: boolean) {

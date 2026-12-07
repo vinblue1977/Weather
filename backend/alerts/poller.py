@@ -15,7 +15,15 @@ from typing import Any
 from boto3.dynamodb.conditions import Key
 
 from alerts import message
-from alerts.model import DEFAULT_MIN_SEVERITY, INDEX, KIND_ALERTS, KIND_CITIES, SEVERITY_RANK, URGENCY_RANK
+from alerts.model import (
+    DEFAULT_MIN_SEVERITY,
+    INDEX,
+    KIND_ALERTS,
+    KIND_CITIES,
+    SEVERITY_RANK,
+    URGENCY_RANK,
+    forget_sent,
+)
 from alerts.nws import NwsError, parse
 from push.notify import notify
 
@@ -246,6 +254,13 @@ def run(
         if pk not in profiles:  # a device that expired or was deleted: its cities go too
             for city in owned:
                 table.delete_item(Key={"PK": city["PK"], "SK": city["SK"]})
+    # Nor may the alert records keep naming it. Dropped from memory now, so no save writes it back; removed from the
+    # table only after every warning has gone out.
+    leftovers: list[tuple[str, str]] = []
+    for alert_id, state in open_states.items():
+        for pk in [pk for pk in state["sent"] if pk not in profiles]:
+            del state["sent"][pk]
+            leftovers.append((alert_id, pk))
 
     inherited_all: set[str] = set()
     active_threads: set[str] = set()
@@ -304,7 +319,18 @@ def run(
         if alert_id in active or alert_id in inherited_all or alert_id in replaced_ids or state["thread"] in active_threads:
             continue  # still listed, or replaced by a listed alert: never an all clear
         _close_if_gone(table, state, by_point, fetched, profiles, device_cities, now, send, deadline, stats)
+    _forget_leftovers(table, leftovers)
     return stats
+
+
+def _forget_leftovers(table: Any, leftovers: list[tuple[str, str]]) -> None:
+    """Tidying only: "Delete my data" removes these itself, so this catches what a run in progress at that moment wrote
+    back. A failure must not fail the run; the next one finds the entry again."""
+    for alert_id, pk in leftovers:
+        try:
+            forget_sent(table, _state_key(alert_id), pk)
+        except Exception as exc:
+            log.warning("cleanup failed: %s", type(exc).__name__)
 
 
 def _close_if_gone(

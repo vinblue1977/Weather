@@ -417,8 +417,12 @@ def test_roles_are_least_privilege() -> None:
         s["Action"] == "ssm:GetParameter" and "parameter/weather/vapid-private-key" in json.dumps(s["Resource"])
         for s in statements
     )
-    # Only the poller may read the index; the API cannot write alert records through any other route either.
-    assert sum("/index/ByKind" in json.dumps(s["Resource"]) for s in statements) == 1
+    # Two roles reach the index: the poller, and the API, which may only query it.
+    on_index = [s for s in statements if "/index/ByKind" in json.dumps(s["Resource"])]
+    assert len(on_index) == 2
+    assert [s["Action"] for s in on_index].count("dynamodb:Query") == 1
+    # Only the API checks a condition on another item (a city is written only while its device exists).
+    assert sum("dynamodb:ConditionCheckItem" in s["Action"] for s in statements) == 1
 
 
 def test_index_name_matches_the_backend() -> None:

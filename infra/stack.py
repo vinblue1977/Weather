@@ -177,7 +177,11 @@ class WeatherStack(Stack):
     def _api(self) -> lambda_.Function:
         """The app's API as a Lambda function URL: free, unlike API Gateway after its first year."""
         fn = self._function("Api", "api.handler.handler", timeout=10, concurrency=5)
-        self._grant_table(fn, [*READ_WRITE, "BatchWriteItem"])
+        # ConditionCheckItem: a city is written in a transaction that first checks the device still exists.
+        self._grant_table(fn, [*READ_WRITE, "BatchWriteItem", "ConditionCheckItem"])
+        # Query only on the index: the open alerts (to delete a device's data) and the device count at the cap.
+        index_arn = f"{self.table.table_arn}/index/{INDEX}"
+        fn.add_to_role_policy(iam.PolicyStatement(actions=["dynamodb:Query"], resources=[index_arn]))
         origin: str = self.node.try_get_context("siteOrigin") or ""
         if origin and not SITE_ORIGIN.fullmatch(origin):
             raise ValueError("siteOrigin must be an origin such as https://example.com (no path, no trailing slash)")
