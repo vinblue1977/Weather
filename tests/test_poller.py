@@ -392,3 +392,15 @@ def test_handler_runs_the_poller_and_logs_only_when_something_happened(table, mo
         assert poll_handler.handler({}, None)["sent"] == 1
     assert "poll: points=1 failed=0 sent=1 cancelled=0" in caplog.text
     assert "web.push" not in caplog.text and "device" not in caplog.text.lower()
+
+
+def test_a_deleted_device_is_removed_from_the_alert_records(table, pushes):
+    gone = add_device(table, "device-1", cities=[("Indianapolis", INDY)])
+    stays = add_device(table, "device-2", cities=[("Indianapolis", INDY)])
+    nws = FakeNws()
+    nws.set(INDY, [feature()])
+    run(table, nws, pushes)
+    for item in table.query(KeyConditionExpression="PK = :p", ExpressionAttributeValues={":p": gone})["Items"]:
+        table.delete_item(Key={"PK": item["PK"], "SK": item["SK"]})  # deleted, but a run in progress wrote the record back
+    run(table, nws, pushes, NOW + 60)
+    assert set(state(table)["sent"]) == {stays}

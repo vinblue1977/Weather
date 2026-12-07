@@ -187,6 +187,54 @@ def test_deleting_a_device_removes_everything_it_had(table, device):
     assert call("GET", "/settings", device=device)[0] == 403
 
 
+def alert_record(table: Any, alert_id: str, *devices: str) -> dict[str, str]:
+    """An open alert as the poller stores it, already sent to these devices."""
+    key = {"PK": f"ALERT#{alert_id}", "SK": "STATE"}
+    sent = {device_pk(d): {"severity": "Severe", "urgency": "Immediate", "sent": NOW, "ends": NOW + DAY} for d in devices}
+    table.put_item(Item={**key, "sent": sent, "gsi1pk": "ALERTS", "gsi1sk": alert_id})
+    return key
+
+
+def test_deleting_a_device_takes_it_out_of_the_alert_records_and_nobody_else(table, device):
+    other = new_id()
+    call("PUT", "/device", device=other)
+    call("POST", "/cities", city(), other)
+    both = alert_record(table, "A1", device, other)
+    mine = alert_record(table, "A2", device)
+    assert call("DELETE", "/device", device=device) == (204, None)
+    assert set(table.get_item(Key=both)["Item"]["sent"]) == {device_pk(other)}
+    assert table.get_item(Key=mine)["Item"]["sent"] == {}
+    assert device_pk(device) not in str(table.scan()["Items"])
+    assert len(call("GET", "/cities", device=other)[1]) == 1
+
+
+def test_every_page_of_alert_records_is_cleaned(table, device, monkeypatch):
+    keys = [alert_record(table, f"A{i}", device) for i in range(3)]
+    query = table.query
+    monkeypatch.setattr(table, "query", lambda **kw: query(**kw, **({"Limit": 1} if "IndexName" in kw else {})))
+    assert call("DELETE", "/device", device=device)[0] == 204
+    assert all(table.get_item(Key=k)["Item"]["sent"] == {} for k in keys)
+
+
+def test_a_delete_that_fails_part_way_can_be_asked_again(table, device, monkeypatch):
+    call("POST", "/cities", city(), device)
+
+    def broken() -> Any:
+        raise RuntimeError("throttled")
+
+    with monkeypatch.context() as m:
+        m.setattr(table, "batch_writer", broken)
+        assert call("DELETE", "/device", device=device)[0] == 500
+    assert call("DELETE", "/device", device=device)[0] == 204
+    assert table.query(KeyConditionExpression=Key("PK").eq(device_pk(device)))["Items"] == []
+
+
+def test_deleting_a_device_frees_exactly_one_slot(table, device):
+    call("PUT", "/device", device=new_id())
+    call("DELETE", "/device", device=device)
+    assert table.get_item(Key={"PK": "STATS#devices", "SK": "COUNT"})["Item"]["n"] == 1
+
+
 # --- request bodies -----------------------------------------------------------------------------------------------------
 
 

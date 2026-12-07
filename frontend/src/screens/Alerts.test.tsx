@@ -34,7 +34,7 @@ function makeFakeApi(overrides: Partial<Api> = {}): Api {
   const defaultSettings: ServerSettings = { minSeverity: 'Severe', allClear: true, notifications: true };
   return {
     register: vi.fn(async () => defaultSettings),
-    forget: vi.fn(async () => null),
+    forget: vi.fn(async () => {}),
     getSettings: vi.fn(async () => defaultSettings),
     putSettings: vi.fn(async (patch) => ({ ...defaultSettings, ...patch })),
     putSubscription: vi.fn(async () => null),
@@ -312,5 +312,69 @@ describe('Alerts', () => {
       mount(<Alerts />);
       expect(box.querySelector('a[href="#/settings"]')).toBeNull();
     });
+  });
+});
+
+describe('Delete my data', () => {
+  const button = (text: string) => [...box.querySelectorAll('button')].find((b) => b.textContent === text) as HTMLButtonElement | undefined;
+  const tap = async (text: string) => {
+    act(() => {
+      button(text)?.click();
+    });
+    await flush();
+  };
+
+  function setup(on = false) {
+    data.cityStore.add({ name: 'Raleigh', state: 'NC', lat: 35.55, lon: -78.55 });
+    vi.spyOn(data, 'loadAlerts').mockResolvedValue([]);
+    vi.spyOn(runtime, 'getApi').mockReturnValue(makeFakeApi());
+    vi.spyOn(runtime, 'canDeleteData').mockReturnValue(true);
+    mockToggle({ on });
+    const remove = vi.spyOn(runtime, 'deleteMyData').mockResolvedValue(undefined);
+    mount(<Alerts />);
+    openSection('Your data');
+    return remove;
+  }
+
+  it('is offered with alerts off, asks first without window.confirm, and Cancel does nothing', async () => {
+    const confirm = vi.spyOn(window, 'confirm');
+    const remove = setup(false);
+    await tap('Delete my data');
+    expect(box.textContent).toContain('Your saved cities stay on this device.');
+    await tap('Cancel');
+    expect(button('Delete my data')).toBeDefined();
+    expect(remove).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('deletes after confirming, says so, and keeps the saved cities', async () => {
+    const remove = setup(true);
+    await tap('Delete my data');
+    await tap('Delete data');
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(box.querySelector('[role="status"].note')?.textContent).toContain('Your data was deleted');
+    expect(data.cityStore.get().cities).toHaveLength(1);
+  });
+
+  it('never says deleted when the request failed, and can be tried again', async () => {
+    const remove = setup(true);
+    remove.mockRejectedValueOnce(new ApiError(0, 'Could not reach the alert service'));
+    await tap('Delete my data');
+    await tap('Delete data');
+    expect(box.querySelector('.problem')?.textContent).toBe(
+      'Could not confirm that your data was deleted. Could not reach the alert service. Check your connection and try again.',
+    );
+    expect(box.textContent).not.toContain('Your data was deleted');
+    expect(box.textContent).toContain('Not confirmed');
+    await tap('Delete my data');
+    await tap('Delete data');
+    expect(box.textContent).toContain('Your data was deleted');
+  });
+
+  it('cannot be started offline', () => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    setup(false);
+    expect(button('Delete my data')?.disabled).toBe(true);
+    expect(box.textContent).toContain('Deleting needs a connection.');
   });
 });

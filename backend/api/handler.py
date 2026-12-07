@@ -5,7 +5,7 @@ The server keeps only the SHA-256 of it, and every key it reads or writes derive
 ever reach its own data. No or malformed ID: 400. A well-formed ID nobody registered: 403.
 
   PUT    /device              register (idempotent); 201 when new, 200 when it already existed
-  DELETE /device              forget this device: settings, subscription and cities
+  DELETE /device              delete all data held for this device: settings, subscription, cities, alert records
   GET    /settings            {minSeverity, allClear, notifications}
   PUT    /settings            {minSeverity?: Moderate|Severe|Extreme, allClear?: bool}
   PUT    /subscription        a PushSubscription JSON: {endpoint, keys: {p256dh, auth}}
@@ -38,6 +38,7 @@ from alerts.model import (
     DEFAULT_MIN_SEVERITY,
     INACTIVE_DEVICE_DAYS,
     INDEX,
+    KIND_ALERTS,
     KIND_CITIES,
     KIND_DEVICES,
     MAX_CITIES,
@@ -45,6 +46,7 @@ from alerts.model import (
     MIN_SEVERITIES,
     city_id,
     device_pk,
+    forget_sent,
     point_key,
 )
 from push.notify import notify
@@ -297,13 +299,30 @@ def register(pk: str, profile: dict[str, Any], event: dict[str, Any], now: int) 
     return 201, _settings(profile)
 
 
+def _forget_alert_records(table: Any, pk: str) -> None:
+    """The open alerts remember which devices were sent them (so nothing is sent twice): take this device out of each."""
+    kwargs: dict[str, Any] = {"IndexName": INDEX, "KeyConditionExpression": Key("gsi1pk").eq(KIND_ALERTS)}
+    while True:
+        page = table.query(**kwargs)
+        for state in page["Items"]:
+            if pk in state.get("sent", {}):
+                forget_sent(table, {"PK": state["PK"], "SK": state["SK"]}, pk)
+        if "LastEvaluatedKey" not in page:
+            return
+        kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+
 def delete_device(pk: str, profile: dict[str, Any], event: dict[str, Any], now: int) -> tuple[int, Any]:
     table = _table()
-    keys = table.query(KeyConditionExpression=Key("PK").eq(pk), ProjectionExpression="PK, SK")["Items"]
+    _forget_alert_records(table, pk)
+    keys = table.query(KeyConditionExpression=Key("PK").eq(pk), ProjectionExpression="PK, SK", ConsistentRead=True)["Items"]
     with table.batch_writer() as batch:
         for key in keys:
-            batch.delete_item(Key=key)
-    _release(table, DEVICES_COUNTER)
+            if key["SK"] != "PROFILE":
+                batch.delete_item(Key=key)
+    # The profile goes last: if anything above fails the device is still known, so asking again finishes the job.
+    if table.delete_item(Key={"PK": pk, "SK": "PROFILE"}, ReturnValues="ALL_OLD").get("Attributes"):
+        _release(table, DEVICES_COUNTER)
     return 204, None
 
 

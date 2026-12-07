@@ -15,7 +15,15 @@ from typing import Any
 from boto3.dynamodb.conditions import Key
 
 from alerts import message
-from alerts.model import DEFAULT_MIN_SEVERITY, INDEX, KIND_ALERTS, KIND_CITIES, SEVERITY_RANK, URGENCY_RANK
+from alerts.model import (
+    DEFAULT_MIN_SEVERITY,
+    INDEX,
+    KIND_ALERTS,
+    KIND_CITIES,
+    SEVERITY_RANK,
+    URGENCY_RANK,
+    forget_sent,
+)
 from alerts.nws import NwsError, parse
 from push.notify import notify
 
@@ -246,6 +254,12 @@ def run(
         if pk not in profiles:  # a device that expired or was deleted: its cities go too
             for city in owned:
                 table.delete_item(Key={"PK": city["PK"], "SK": city["SK"]})
+    # Nor may the alert records keep naming it. "Delete my data" removes these itself; this catches what a run that was
+    # in progress at that moment wrote back.
+    for state in open_states.values():
+        for pk in [pk for pk in state["sent"] if pk not in profiles]:
+            del state["sent"][pk]
+            forget_sent(table, _state_key(state["alertId"]), pk)
 
     inherited_all: set[str] = set()
     active_threads: set[str] = set()

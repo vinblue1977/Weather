@@ -11,7 +11,22 @@ How the PWA turns on severe-weather notifications. The server side is in `backen
 - **Alerts screen and the banner on Today** read the active alerts for the saved cities straight from `api.weather.gov` (allowed in the CSP), so they work whether or not push is on.
 - The device ID is a random UUID made on the phone (`weather.device.v1` in `localStorage`); it is the only credential, and the server stores a hash of it.
 
-Turning alerts off removes the push subscription only. The device record and its saved cities stay on the server and expire after 90 days without use (`DELETE /device` removes them at once; the app has no button for it yet).
+Turning alerts off removes the push subscription only. The device record and its saved cities stay on the server and expire after 90 days without use, unless the person deletes them.
+
+## Delete my data
+
+Alerts screen, "Your data", "Delete my data" (with a confirm step; it works with alerts on or off and needs a connection). It calls `DELETE /device`, authenticated like every device call, which removes:
+
+- the device's profile (settings and push subscription) and its cities;
+- the device's entry in each open alert's record of who was sent it.
+
+Only after the server confirms does the app turn alerts off, discard the device ID (turning alerts on again makes a new one) and drop the browser's push subscription. Saved cities and the offline forecast cache stay on the device. If the request fails, the app says deletion is not confirmed and leaves alerts as they were; trying again is safe.
+
+Limits:
+
+- Sign-up abuse counters (a count per day, and per SHA-256 of the source IP address) are not linked to a device and are not deleted; they expire after 3 days.
+- If the alert poller is mid-run, or an alert record was written a moment earlier, the device's hash can reappear or be missed in that record. The next poller run (within a minute) removes it.
+- Another window of the app that was already open does not register the deleted ID again by itself; reload it before using alerts there.
 
 On iPhone and iPad, web push works only for an app added to the Home Screen and opened from there; the screens say so.
 

@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'preact/hooks';
+
 import { cityLabel } from '../cities';
 import { Collapsible } from '../components/Collapsible';
 import { Header } from '../components/Header';
@@ -7,6 +9,7 @@ import { cityStore } from '../data';
 import type { MinSeverity } from '../api';
 import { useActiveAlerts, useCities, useOnline } from '../hooks';
 import { alertsOfflineText } from '../offlineCache';
+import { canDeleteData, deleteMyData, explain } from '../runtime';
 import { UNAVAILABLE_TEXT, useAlertToggle, type AlertToggle } from '../useAlertToggle';
 import { LEVELS, useServerSettings } from '../useServerSettings';
 import { groupAlerts, isUrgent, untilText, type Grouped } from '../weather/alerts';
@@ -67,6 +70,53 @@ function EnableCard({ t, online }: { t: AlertToggle; online: boolean }) {
       )}
       {t.error ? <p class="problem" role="alert">{t.error}</p> : null}
     </section>
+  );
+}
+
+const DATA_SUMMARY = { idle: 'Delete from server', confirm: 'Confirm deletion', busy: 'Deleting…', done: 'Deleted', failed: 'Not confirmed' };
+
+/** "Delete my data". Usable with alerts off too, since the server keeps a device's data for a while after that. */
+function DataCard({ t, online }: { t: AlertToggle; online: boolean }) {
+  const [step, setStep] = useState<keyof typeof DATA_SUMMARY>('idle');
+  const [problem, setProblem] = useState('');
+  // Turning alerts on again stores data again, so "Deleted" is no longer true.
+  useEffect(() => {
+    if (t.on) setStep((s) => (s === 'done' ? 'idle' : s));
+  }, [t.on]);
+
+  const remove = async () => {
+    setStep('busy');
+    setProblem('');
+    try {
+      await deleteMyData();
+      setStep('done');
+    } catch (e) {
+      setProblem(explain(e));
+      setStep('failed');
+    }
+  };
+
+  return (
+    <Collapsible title="Your data" summary={DATA_SUMMARY[step]}>
+      {step === 'done' ? (
+        <p class="note" role="status">Your data was deleted from the alert service. Severe weather alerts are off. Your saved cities are still on this device.</p>
+      ) : step === 'confirm' || step === 'busy' ? (
+        <div role="group" aria-label="Confirm deletion">
+          <p class="warn">Delete this device’s data from the alert service? Severe weather alerts will turn off, and you will not be warned until you turn them on again. Your saved cities stay on this device.</p>
+          <div class="btnrow">
+            <button type="button" class="btn danger" disabled={step === 'busy' || t.busy || !online} onClick={() => void remove()}>{step === 'busy' ? 'Deleting…' : 'Delete data'}</button>
+            <button type="button" class="btn" disabled={step === 'busy'} onClick={() => setStep('idle')}>Cancel</button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <p class="note">For alerts, the service keeps this device’s alert settings, push subscription, alert cities and which alerts were sent to it. Unused data expires after 90 days.</p>
+          {step === 'failed' ? <p class="problem" role="alert">Could not confirm that your data was deleted. {problem}</p> : null}
+          <button type="button" class="btn danger" disabled={t.busy || !online} onClick={() => setStep('confirm')}>Delete my data</button>
+        </>
+      )}
+      {!online && step !== 'done' ? <p class="note">Deleting needs a connection.</p> : null}
+    </Collapsible>
   );
 }
 
@@ -142,6 +192,7 @@ export function Alerts() {
         </div>
         <p class="note">Only severe weather: warnings, upgrades, updates and all-clear messages.</p>
       </Collapsible>
+      {canDeleteData() ? <DataCard t={t} online={online} /> : null}
 
       {cities.length > 0 ? (
         <Collapsible title="Alerts by city" summary={t.on ? `${cities.filter((c) => c.alerts).length} of ${cities.length} on` : 'Apply once alerts are on'} dimmed={!t.on}>

@@ -33,8 +33,22 @@ function deviceId(): string {
 let api: Api | null | undefined;
 /** The API client, or null when this build has no API address. Made on first use, so nothing is generated until needed. */
 export function getApi(): Api | null {
-  if (api === undefined) api = config.apiOrigin ? createApi(fetch.bind(globalThis), config.apiOrigin, deviceId()) : null;
+  if (api === undefined) {
+    if (!config.apiOrigin) return (api = null);
+    const id = deviceId();
+    api = createApi(fetch.bind(globalThis), config.apiOrigin, id, () => stillCurrent(id));
+  }
   return api;
+}
+
+/** False once another window of the app has deleted this ID's data: its requests must not register it again. */
+function stillCurrent(id: string): boolean {
+  try {
+    const saved = browserStorage()?.getItem(DEVICE_KEY);
+    return saved === undefined || saved === null || saved === id; // nothing saved: storage is blocked
+  } catch {
+    return true;
+  }
 }
 
 /** Whether this build can offer alerts at all (it needs the API address and the VAPID public key). */
@@ -90,6 +104,44 @@ export async function disableAlerts(): Promise<void> {
   pushFlag.set(false);
 }
 
+/** Whether this build talks to a server that could hold anything about this device. */
+export const canDeleteData = (): boolean => Boolean(config.apiOrigin);
+
+/** Keeps an enabled device's subscription and cities current on the server. */
+function keepAlive(a: Api): void {
+  if (!pushFlag.get() || !config.vapidKey) return;
+  void refreshPush(browser, a, config.vapidKey, permission()).catch(() => undefined);
+  sync.now();
+}
+
+/**
+ * "Delete my data": the server first, and only once it confirms, alerts off, the device ID discarded and the push
+ * subscription dropped. Saved cities stay on this device. Throws when deletion is not confirmed.
+ */
+export async function deleteMyData(): Promise<void> {
+  const a = getApi();
+  if (!a) throw new Error('There is no alert service in this build');
+  try {
+    await a.forget();
+  } catch (e) {
+    keepAlive(a); // alerts still show as on, so put back whatever a half-finished delete removed
+    throw e;
+  }
+  pushFlag.set(false);
+  try {
+    browserStorage()?.setItem(DEVICE_KEY, '');
+  } catch {
+    // Storage blocked: the ID then only lasted for this session anyway.
+  }
+  api = undefined; // a new ID, if alerts are turned on again
+  try {
+    const sub = await (await browser.registration()).pushManager.getSubscription();
+    await sub?.unsubscribe();
+  } catch {
+    // The server no longer has the subscription, so nothing can be sent to it.
+  }
+}
+
 /** A message a person can act on; the server's own wording is used only for its limits (429/503), which are written for people. */
 export function explain(e: unknown): string {
   if (e instanceof ApiError) {
@@ -104,10 +156,9 @@ export function startPush(): void {
   if (!('serviceWorker' in navigator)) return;
   navigator.serviceWorker.register('/sw.js').then(
     () => {
+      if (!pushFlag.get()) return; // no device ID is made until alerts are used
       const a = getApi();
-      if (!pushFlag.get() || !a || !config.vapidKey) return;
-      void refreshPush(browser, a, config.vapidKey, permission()).catch(() => undefined);
-      sync.now();
+      if (a) keepAlive(a);
     },
     () => undefined, // an unsupported or blocked worker only means no push
   );
