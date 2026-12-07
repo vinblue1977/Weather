@@ -67,6 +67,14 @@ describe('MapScreen', () => {
     expect(box.textContent).toContain('Add a city to start the map there.');
   });
 
+  it('starts with the wind layer on when the link asks for it', () => {
+    location.hash = '#/map?layer=wind';
+    mount(<MapScreen />);
+    location.hash = '';
+
+    expect([...box.querySelectorAll('.legrow b')].map((b) => b.textContent)).toContain('Wind');
+  });
+
   it('shows the rain, snow and mix legend and explains how the type is chosen', () => {
     mount(<MapScreen />);
 

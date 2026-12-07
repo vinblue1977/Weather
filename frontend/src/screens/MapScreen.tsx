@@ -77,7 +77,8 @@ export function MapScreen() {
   const frames = useMemo(() => offsets.map((o) => frameTime(now, o)), [offsets, now]);
   const [index, setIndex] = useState(offsets.length - 1);
   const [playing, setPlaying] = useState(false);
-  const [showWind, setShowWind] = useState(false);
+  // Today's Wind card links here with `?layer=wind`.
+  const [showWind, setShowWind] = useState(() => new URLSearchParams(location.hash.split('?')[1]).get('layer') === 'wind');
   const [showAlerts, setShowAlerts] = useState(false);
   const [alertsFailed, setAlertsFailed] = useState(false);
   const [nonce, setNonce] = useState(0);
