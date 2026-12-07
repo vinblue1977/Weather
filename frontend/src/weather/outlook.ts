@@ -63,3 +63,88 @@ export function windOutlook(all: Hour[], current: Current) {
       : 'No wind forecast to show';
   return { hours, title, wind, gust, scale: Math.max(wind ?? 0, gust ?? 0), from: compass(peakWindDir(hours)) };
 }
+
+/** Dew point at or above this feels muggy, whatever the temperature (°F). */
+const MUGGY_DEW = 65;
+/** Air this close to its dew point is nearly saturated: damp (°F). */
+const DAMP_GAP = 5;
+/** Air this far above its dew point is dry (°F). */
+const DRY_GAP = 30;
+/** With a dew point this low (cold air holds little water), a smaller gap is already dry. */
+const COLD_DRY_DEW = 30;
+const COLD_DRY_GAP = 15;
+/** A new kind of air must last this many hours before the title announces it. */
+const LASTS = 3;
+
+type Air = 'muggy' | 'damp' | 'dry' | 'moderate';
+
+const AIR: Record<Air, { name: string; comfort: string }> = {
+  muggy: { name: 'muggy', comfort: 'The air is sticky, and sweat is slow to dry.' },
+  damp: { name: 'damp', comfort: 'The air is nearly saturated, so wet things dry slowly.' },
+  dry: { name: 'dry air', comfort: 'Dry air can leave skin and lips feeling dry.' },
+  moderate: { name: 'moderate humidity', comfort: 'Neither muggy nor very dry.' },
+};
+
+/** How the air feels in an hour, from temperature and dew point; null without a dew point. */
+function air(h: Hour): Air | null {
+  if (h.dew === null) return null;
+  // Rounded as shown, so the wording never disagrees with the figures.
+  const dew = Math.round(h.dew);
+  const gap = Math.round(h.temp) - dew;
+  if (dew >= MUGGY_DEW) return 'muggy';
+  if (gap <= DAMP_GAP) return 'damp';
+  if (gap >= DRY_GAP || (dew <= COLD_DRY_DEW && gap >= COLD_DRY_GAP)) return 'dry';
+  return 'moderate';
+}
+
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** What the Humidity card on Today says about the next 24 hours. */
+export function humidityOutlook(all: Hour[], current: Current) {
+  const hours = all.slice(0, AHEAD);
+  // The tile above shows the current reading, so "now" here does too.
+  const first = hours[0];
+  if (first) hours[0] = { ...first, temp: current.temp, humidity: current.humidity ?? first.humidity };
+  const most = highest(hours, (h) => h.humidity);
+  const least = highest(hours, (h) => (h.humidity === null ? null : -h.humidity));
+  const dews = hours.map((h) => h.dew).filter((v): v is number => v !== null).map((v) => Math.round(v));
+  const kinds = hours.map(air);
+  const now = kinds[0] ?? null;
+  let title = most ? `Humidity up to ${Math.round(most.humidity as number)}%` : 'No humidity forecast to show';
+  if (now) {
+    const turn = kinds.findIndex((k, i) => k !== null && k !== now && i + LASTS <= kinds.length && kinds.slice(i, i + LASTS).every((x) => x === k));
+    const next = kinds[turn];
+    if (next) title = `${sentence(AIR[now].name)} now, ${AIR[next].name} by ${fmtHour(hours[turn]?.time ?? '')}`;
+    else if (hours.length === AHEAD && kinds.every((k) => k === now)) title = `${sentence(AIR[now].name)} for the next 24 hours`;
+    else title = `${sentence(AIR[now].name)} now`;
+  }
+  return {
+    hours,
+    title,
+    comfort: now ? AIR[now].comfort : null,
+    most,
+    least,
+    dewRange: dews.length > 0 ? { min: Math.min(...dews), max: Math.max(...dews) } : null,
+  };
+}
+
+/** What the Snow card on Today says about the next 24 hours. */
+export function snowOutlook(all: Hour[]) {
+  const hours = all.slice(0, AHEAD);
+  const [phase, another] = phases(all).filter((p) => p.kind === 'snow');
+  // Amounts too small to make a snowy hour can still add up to a total on the tile.
+  let title = 'Only a trace of snow forecast';
+  let change: { label: 'Snow starts' | 'Snow ends'; time: string } | null = null;
+  if (phase) {
+    const from = phase.start > 0 ? hours[phase.start]?.time : undefined;
+    const to = phaseEnd(all, phase);
+    if (from) title = to ? `Snow from ${fmtHour(from)} until ${fmtHour(to)}` : `Snow from ${fmtHour(from)}`;
+    else title = to ? `Snow until ${fmtHour(to)}` : 'Snow all day';
+    if (another) title += ', more later';
+    const time = from ?? to;
+    if (time) change = { label: from ? 'Snow starts' : 'Snow ends', time };
+  }
+  const top = highest(hours, (h) => h.snow);
+  const snowiest = top && (top.snow ?? 0) >= 0.005 ? top : null;
+  return { hours, title, snowiest, change };
+}
