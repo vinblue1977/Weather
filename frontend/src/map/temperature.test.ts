@@ -1,16 +1,53 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { CELLS, COLS, fetchTemps, loadTemps, resetTempsCache, TEMPS_MAX_AGE_MS, TEMPS_REFRESH_MS, LAT0, LAT1, LON0, LON1, phaseFor, ROWS, tempAt, tilePhases, tempsUrl, type TempGrid } from './temperature';
+import { CELLS, COLS, fetchTemps, loadTemps, resetTempsCache, TEMPS_MAX_AGE_MS, TEMPS_REFRESH_MS, LAT0, LAT1, LON0, LON1, phaseWeights, ROWS, tempAt, tileWarmth, tempsUrl, wetBulbF, encodeWarmth, decodeWarmth, type TempGrid } from './temperature';
 
 const flat = (t: number): TempGrid => ({ temps: new Array<number>(ROWS * COLS).fill(t) });
 
-describe('phaseFor', () => {
-  it('is snow at or below 33°F, a mix up to 37°F and rain above', () => {
-    expect(phaseFor(20)).toBe('snow');
-    expect(phaseFor(33)).toBe('snow');
-    expect(phaseFor(34)).toBe('mix');
-    expect(phaseFor(37)).toBe('mix');
-    expect(phaseFor(38)).toBe('rain');
+describe('phaseWeights', () => {
+  it('is all snow well below freezing, all rain well above, and a mix in a narrow band between', () => {
+    expect(phaseWeights(20)).toEqual({ snow: 1, mix: 0, rain: 0 });
+    expect(phaseWeights(33)).toEqual({ snow: 1, mix: 0, rain: 0 });
+    expect(phaseWeights(37)).toEqual({ snow: 0, mix: 0, rain: 1 });
+    expect(phaseWeights(60)).toEqual({ snow: 0, mix: 0, rain: 1 });
+    const mid = phaseWeights(35);
+    expect(mid.mix).toBeGreaterThan(0.9);
+  });
+
+  it('fades smoothly, always adding up to 1', () => {
+    let last = 1;
+    for (let f = 30; f <= 40; f += 0.25) {
+      const w = phaseWeights(f);
+      expect(w.snow + w.mix + w.rain).toBeCloseTo(1);
+      expect(w.snow).toBeLessThanOrEqual(last + 1e-9);
+      last = w.snow;
+    }
+  });
+});
+
+describe('wetBulbF', () => {
+  it('is below the air temperature, by a lot in dry air and hardly at all in saturated air', () => {
+    expect(wetBulbF(36, 85)).toBeLessThan(36);
+    expect(wetBulbF(36, 85)).toBeGreaterThan(32);
+    expect(wetBulbF(36, 30)).toBeLessThan(wetBulbF(36, 85) - 3);
+    expect(wetBulbF(36, 99)).toBeCloseTo(36, 0);
+  });
+
+  it('stays finite and below the air temperature in extreme cold', () => {
+    expect(Number.isFinite(wetBulbF(-30, 60))).toBe(true);
+    expect(wetBulbF(-30, 60)).toBeLessThanOrEqual(-30);
+  });
+
+  it('matches known values', () => {
+    expect(wetBulbF(68, 50)).toBeCloseTo(56.7, 0); // 20°C, 50% RH: 13.7°C
+  });
+});
+
+describe('warmth bytes', () => {
+  it('round-trip to half a degree and clamp at the ends', () => {
+    expect(decodeWarmth(encodeWarmth(35.2))).toBeCloseTo(35, 0);
+    expect(encodeWarmth(-100)).toBe(0);
+    expect(encodeWarmth(200)).toBe(255);
   });
 });
 
@@ -31,12 +68,12 @@ describe('tempAt', () => {
   });
 });
 
-describe('tilePhases', () => {
-  it('is rain, mix or snow all over a tile when the temperature is flat', () => {
-    expect([...new Set(tilePhases(flat(60), 6, 17, 25))]).toEqual([0]);
-    expect([...new Set(tilePhases(flat(35), 6, 17, 25))]).toEqual([1]);
-    expect([...new Set(tilePhases(flat(20), 6, 17, 25))]).toEqual([2]);
-    expect(tilePhases(flat(20), 6, 17, 25)).toHaveLength(CELLS * CELLS);
+describe('tileWarmth', () => {
+  it('holds the same wet-bulb all over a tile when the temperature is flat', () => {
+    const w = tileWarmth(flat(35), 6, 17, 25);
+    expect(w).toHaveLength(CELLS * CELLS);
+    expect([...new Set(w)]).toEqual([encodeWarmth(35)]);
+    expect([...new Set(tileWarmth(flat(60), 6, 17, 25))]).toEqual([encodeWarmth(60)]);
   });
 });
 
@@ -51,8 +88,16 @@ describe('fetchTemps', () => {
     expect(url.searchParams.get('temperature_unit')).toBe('fahrenheit');
   });
 
-  it('returns the temperatures', async () => {
+  it('returns the temperatures when there is no humidity, and the wet-bulb when there is', async () => {
     expect(await fetchTemps(ok(body(41)))).toEqual({ temps: new Array<number>(ROWS * COLS).fill(41) });
+    const humid = Array.from({ length: ROWS * COLS }, () => ({ current: { temperature_2m: 36, relative_humidity_2m: 80 } }));
+    const g = await fetchTemps(ok(humid));
+    expect(g?.temps[0]).toBeCloseTo(wetBulbF(36, 80));
+    expect(g?.temps[0]).toBeLessThan(36);
+    // One point without humidity: every point uses the air temperature, never a mix of the two.
+    const partial = humid.map((p, i) => (i === 3 ? { current: { temperature_2m: 36 } } : p));
+    expect((await fetchTemps(ok(partial)))?.temps.every((v) => v === 36)).toBe(true);
+    expect(new URL(tempsUrl()).searchParams.get('current')).toContain('relative_humidity_2m');
   });
 
   it('returns null for a failed, short or malformed reply, or a network error', async () => {
