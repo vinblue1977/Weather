@@ -51,6 +51,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** The first pixel is `want` (give or take a unit, as the hue is read from NOAA's blue) and see-through, as weak echoes are drawn. */
+function expectWeak(data: Uint8ClampedArray, want: readonly number[]) {
+  want.forEach((v, k) => expect(Math.abs((data[k] ?? 0) - v)).toBeLessThanOrEqual(3));
+  expect(data[3]).toBeGreaterThan(0);
+  expect(data[3]).toBeLessThan(255);
+}
+
 describe('RadarTile', () => {
   it('loads with CORS, stays hidden, then shows a recoloured copy and counts the tile once', async () => {
     const data = new Uint8ClampedArray([0x63, 0x76, 0xa8, 255]);
@@ -61,7 +68,7 @@ describe('RadarTile', () => {
 
     await loaded(img);
     expect(onOk).toHaveBeenCalledTimes(1);
-    expect([...data]).toEqual([...BLUE, 255]);
+    expectWeak(data, BLUE);
     expect(putImageData).toHaveBeenCalled();
     expect(img.getAttribute('src')).toBe('blob:recoloured');
 
@@ -136,12 +143,12 @@ describe('RadarTile', () => {
     const img = mount('pending');
     await loaded(img);
     expect(onOk).toHaveBeenCalledTimes(1);
-    expect([...data.slice(0, 4)]).toEqual([...BLUE, 255]);
+    expectWeak(data, BLUE);
     expect(img.getAttribute('src')).toBe('blob:recoloured');
 
     mount(cold());
     await settle();
-    expect([...data.slice(0, 4)]).toEqual([...(SNOW[0] ?? []), 255]);
+    expectWeak(data, SNOW[0] ?? []);
   });
 
   it('redraws when temperatures arrive after an earlier failure, and not when they fail again', async () => {
@@ -158,7 +165,7 @@ describe('RadarTile', () => {
     mount(cold());
     await settle();
     expect(put.mock.calls.length).toBe(drawn + 1);
-    expect([...data.slice(0, 4)]).toEqual([...(SNOW[0] ?? []), 255]);
+    expectWeak(data, SNOW[0] ?? []);
   });
 
   it('draws rain when the temperatures could not be fetched', async () => {
@@ -166,6 +173,6 @@ describe('RadarTile', () => {
     fakeCanvas(() => ({ data }));
     const img = mount(null);
     await loaded(img);
-    expect([...data]).toEqual([...BLUE, 255]);
+    expectWeak(data, BLUE);
   });
 });

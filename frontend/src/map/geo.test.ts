@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { clampZoom, MAX_ZOOM, MIN_ZOOM, pan, project, toPixel, unproject, visibleTiles, zoomBy, pinchView } from './geo';
+import { clampZoom, MAX_ZOOM, MIN_ZOOM, pan, project, toPixel, unproject, visibleTiles, zoomBy, pinchView, fitView } from './geo';
 
 describe('project', () => {
   it('round-trips and puts (0,0) at the world centre', () => {
@@ -88,3 +88,37 @@ describe('pinchView', () => {
   });
 });
 
+
+describe('fitView', () => {
+  const size = { w: 340, h: 420 };
+  const inBox = (v: ReturnType<typeof fitView>, pts: { lat: number; lon: number }[], pad: number) =>
+    pts.every((p) => {
+      const px = toPixel(v, size, p.lat, p.lon);
+      return px.x >= pad - 1 && px.x <= size.w - pad + 1 && px.y >= pad - 1 && px.y <= size.h - pad + 1;
+    });
+
+  it('centres one point at the highest allowed zoom', () => {
+    const v = fitView([{ lat: 42.17, lon: -87.96 }], size, 70, 6);
+    expect(v.zoom).toBe(6);
+    expect(v.lat).toBeCloseTo(42.17, 1);
+    expect(v.lon).toBeCloseTo(-87.96, 1);
+  });
+
+  it('zooms out until every point fits with the padding', () => {
+    const pts = [{ lat: 35.77, lon: -78.64 }, { lat: 30.27, lon: -97.74 }];
+    const v = fitView(pts, size, 70, 6);
+    expect(v.zoom).toBeLessThan(6);
+    expect(inBox(v, pts, 70)).toBe(true);
+    // One zoom level in would not fit (so the choice is the highest that does).
+    if (v.zoom < 6) expect(inBox({ ...v, zoom: v.zoom + 1 }, pts, 70)).toBe(false);
+  });
+
+  it('keeps two nearby cities at the single-city zoom', () => {
+    expect(fitView([{ lat: 42.17, lon: -87.96 }, { lat: 41.88, lon: -87.63 }], size, 70, 6).zoom).toBe(6);
+  });
+
+  it('falls back to the US view with no points, and to the lowest zoom for cities too far apart', () => {
+    expect(fitView([], size, 70, 6).zoom).toBe(MIN_ZOOM);
+    expect(fitView([{ lat: 47.6, lon: -122.3 }, { lat: 25.8, lon: -80.2 }], size, 70, 6).zoom).toBe(MIN_ZOOM);
+  });
+});

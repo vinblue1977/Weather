@@ -111,3 +111,22 @@ export function toPixel(view: View, size: Size, lat: number, lon: number): { x: 
   const p = project(lat, lon, view.zoom);
   return { x: p.x - c.x + size.w / 2, y: p.y - c.y + size.h / 2 };
 }
+
+/**
+ * The view that shows every point inside a map box of `size`, with `pad` px of room at the edges: centred on the middle of
+ * the points, at the highest zoom (no higher than `maxZoom`) where they all fit.
+ */
+export function fitView(points: readonly { lat: number; lon: number }[], size: Size, pad: number, maxZoom: number): View {
+  const first = points[0];
+  if (!first) return { lat: 39.5, lon: -98.35, zoom: MIN_ZOOM };
+  for (let zoom = clampZoom(maxZoom); zoom >= MIN_ZOOM; zoom--) {
+    const xy = points.map((p) => project(p.lat, p.lon, zoom));
+    const xs = xy.map((p) => p.x);
+    const ys = xy.map((p) => p.y);
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    if (zoom === MIN_ZOOM || (x1 - x0 <= size.w - 2 * pad && y1 - y0 <= size.h - 2 * pad)) {
+      return { zoom, ...unproject((x0 + x1) / 2, (y0 + y1) / 2, zoom) };
+    }
+  }
+  return { ...first, zoom: MIN_ZOOM };
+}

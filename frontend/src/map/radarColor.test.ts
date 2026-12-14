@@ -1,27 +1,53 @@
 import { describe, expect, it } from 'vitest';
 
-import { BLUE, GREEN, MIX, ORANGE, RAIN, recolor, RED, SNOW, TEAL, YELLOW } from './radarColor';
+import { alphaFor, BLUE, colorFor, GREEN, MIX, ORANGE, RAIN, recolor, RED, SNOW, TEAL, YELLOW } from './radarColor';
 import { CELLS } from './temperature';
 
-const sn = (i: number): number[] => [...(SNOW[i] ?? [])];
+/** An opaque pixel of the given hue (degrees), fully saturated, like NOAA's ramp. */
+function hue(h: number): number[] {
+  const x = 1 - Math.abs(((h / 60) % 2) - 1);
+  const [r, g, b] = h < 60 ? [1, x, 0] : h < 120 ? [x, 1, 0] : h < 180 ? [0, 1, x] : h < 240 ? [0, x, 1] : h < 300 ? [x, 0, 1] : [1, 0, x];
+  return [r, g, b].map((v) => Math.round(v * 255)).concat(255);
+}
+// NOAA's ramp steps: blue 225, teal 165, green 108, yellow 60, orange 30, red 0.
+const STEPS = [225, 165, 108, 60, 30, 0];
 
-function run(rgba: number[]): number[] {
+function run(rgba: number[], phases: Uint8Array | null = null, width = 256): number[] {
   const px = new Uint8ClampedArray(rgba);
-  recolor(px);
+  recolor(px, width, phases);
   return [...px];
 }
+/** The colour part of a pixel is within `tol` of `want` on every channel. */
+const near = (got: number[], want: readonly number[], tol = 3) => want.forEach((v, i) => expect(Math.abs((got[i] ?? 0) - v)).toBeLessThanOrEqual(tol));
 
 describe('recolor', () => {
-  it('draws rain on the classic ramp: blue, teal, green, yellow, orange, red, keeping alpha', () => {
-    expect(run([0x63, 0x76, 0xa8, 255])).toEqual([...BLUE, 255]); // blue
-    expect(run([0xa8, 0xae, 0xb4, 200])).toEqual([...BLUE, 200]); // grey
-    expect(run([20, 150, 130, 255])).toEqual([...TEAL, 255]);
-    expect(run([30, 160, 40, 255])).toEqual([...GREEN, 255]);
-    expect(run([255, 255, 0, 255])).toEqual([...YELLOW, 255]);
-    expect(run([255, 140, 0, 255])).toEqual([...ORANGE, 255]);
-    expect(run([220, 20, 20, 255])).toEqual([...RED, 255]);
-    expect(run([200, 0, 200, 255])).toEqual([...RED, 255]); // magenta, top of NOAA's scale
+  it('draws rain on the classic ramp, one colour per step of NOAA’s ramp', () => {
+    [BLUE, TEAL, GREEN, YELLOW, ORANGE, RED].forEach((want, k) => near(run(hue(STEPS[k] ?? 0)), want, 6));
     expect(RAIN).toHaveLength(6);
+    near(run([200, 0, 200, 255]), RED, 0); // magenta, top of NOAA's scale
+  });
+
+  it('blends between the steps, so a pixel half-way between green and yellow is half-way in colour', () => {
+    const mid = run(hue(84));
+    expect(mid[0]).toBeGreaterThan(GREEN[0] + 40);
+    expect(mid[0]).toBeLessThan(YELLOW[0] - 40);
+  });
+
+  it('draws grey (NOAA’s weakest echo) as the blue end of the ramp, see-through', () => {
+    const out = run([0xa8, 0xae, 0xb4, 200]);
+    near(out, BLUE, 0);
+    expect(out[3]).toBe(Math.round(200 * alphaFor(0)));
+  });
+
+  it('makes light echoes see-through and strong ones solid, never more opaque than the tile was', () => {
+    expect(alphaFor(0)).toBeCloseTo(0.5);
+    expect(alphaFor(1)).toBeGreaterThan(alphaFor(0));
+    expect(alphaFor(3)).toBe(1);
+    expect(alphaFor(5)).toBe(1);
+    expect(run(hue(225))[3]).toBeLessThan(255);
+    expect(run(hue(60))[3]).toBe(255);
+    expect(run(hue(0))[3]).toBe(255);
+    expect(run([...hue(60).slice(0, 3), 100])[3]).toBe(100);
   });
 
   it('leaves transparent pixels alone', () => {
@@ -35,40 +61,37 @@ describe('recolor', () => {
   });
 
   it('handles many pixels', () => {
-    expect(run([0x63, 0x76, 0xa8, 255, 255, 0, 0, 255])).toEqual([...BLUE, 255, ...RED, 255]);
+    const out = run([...hue(0), ...hue(0)]);
+    expect(out).toHaveLength(8);
+    near(out.slice(4), RED, 0);
   });
 
   const all = (phase: number) => new Uint8Array(CELLS * CELLS).fill(phase);
-  const runIn = (rgba: number[], phase: number): number[] => {
-    const px = new Uint8ClampedArray(rgba);
-    recolor(px, 1, all(phase));
-    return [...px];
-  };
 
-  it('draws snow in white-to-violet shades that climb with intensity, and keeps alpha', () => {
-    expect(runIn([0x63, 0x76, 0xa8, 255], 2)).toEqual([...sn(0), 255]); // blue
-    expect(runIn([20, 150, 130, 200], 2)).toEqual([...sn(1), 200]); // teal
-    expect(runIn([30, 160, 40, 255], 2)).toEqual([...sn(1), 255]); // green
-    expect(runIn([255, 255, 0, 255], 2)).toEqual([...sn(2), 255]); // yellow
-    expect(runIn([255, 140, 0, 255], 2)).toEqual([...sn(3), 255]); // orange
-    expect(runIn([220, 20, 20, 255], 2)).toEqual([...sn(4), 255]); // red
-    expect(runIn([200, 0, 200, 255], 2)).toEqual([...sn(4), 255]); // magenta
+  it('draws snow in white-to-violet shades that climb with intensity', () => {
+    const shades = [0, 1, 1, 2, 3, 4];
+    STEPS.forEach((h, k) => near(run(hue(h), all(2), 1), SNOW[shades[k] ?? 0] ?? [], 6));
   });
 
-  it('draws the weak end of a wintry mix in one pink, gives heavy echoes the yellow-to-red of the rain ramp, and leaves outlines and transparent pixels alone', () => {
-    expect(runIn([255, 140, 0, 255], 1)).toEqual([...ORANGE, 255]);
-    expect(runIn([220, 20, 20, 255], 1)).toEqual([...RED, 255]);
-    expect(runIn([30, 160, 40, 255], 1)).toEqual([...MIX, 255]);
-    expect(runIn([0x63, 0x76, 0xa8, 255], 1)).toEqual([...MIX, 255]);
-    expect(runIn([255, 255, 255, 255], 2)).toEqual([255, 255, 255, 255]);
-    expect(runIn([10, 120, 200, 0], 2)).toEqual([10, 120, 200, 0]);
+  it('draws the weak end of a wintry mix in one pink and fades it into the rain ramp from green to yellow', () => {
+    near(run(hue(225), all(1), 1), MIX, 0);
+    near(run(hue(165), all(1), 1), MIX, 6);
+    near(run(hue(108), all(1), 1), MIX, 6);
+    near(run(hue(60), all(1), 1), YELLOW, 6);
+    near(run(hue(30), all(1), 1), ORANGE, 6);
+    near(run(hue(0), all(1), 1), RED, 6);
+    const between = colorFor(2.5, 1);
+    expect(between).not.toEqual([...MIX]);
+    expect(between).not.toEqual([...colorFor(2.5, 0)]);
+    expect(run([255, 255, 255, 255], all(2), 1)).toEqual([255, 255, 255, 255]);
+    expect(run([10, 120, 200, 0], all(2), 1)).toEqual([10, 120, 200, 0]);
   });
 
   it('picks the phase by where the pixel is on the tile', () => {
     const phases = new Uint8Array(CELLS * CELLS); // rain everywhere ...
     for (let cy = 0; cy < CELLS; cy++) for (let cx = CELLS / 2; cx < CELLS; cx++) phases[cy * CELLS + cx] = 2; // ... but snow on the right half
-    const px = new Uint8ClampedArray([0x63, 0x76, 0xa8, 255, 0x63, 0x76, 0xa8, 255]);
-    recolor(px, 2, phases);
-    expect([...px]).toEqual([...BLUE, 255, ...sn(0), 255]);
+    const out = run([...hue(225), ...hue(225)], phases, 2);
+    near(out.slice(0, 4), BLUE, 0);
+    near(out.slice(4, 8), SNOW[0] ?? [], 0);
   });
 });

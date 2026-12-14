@@ -38,7 +38,7 @@ describe('TileMap', () => {
         onView={vi.fn()}
         frames={frames}
         current={1}
-        marker={{ lat: raleigh.lat, lon: raleigh.lon, label: 'Raleigh' }}
+        markers={[{ id: 'raleigh', lat: raleigh.lat, lon: raleigh.lon, label: 'Raleigh' }]}
         nonce={0}
         onCounts={onCounts}
       />,
@@ -176,7 +176,7 @@ describe('TileMap', () => {
     expect(box.querySelectorAll('.frame:not(.hide)')).toHaveLength(1);
   });
 
-  it('omits the pin when marker is absent and tracks radar tile load/error counts across retries', () => {
+  it('omits the pin when there are no markers and tracks radar tile load/error counts across retries', () => {
     const onCounts = vi.fn<(c: TileCounts) => void>();
     mount(<TileMap view={raleigh} onView={vi.fn()} frames={frames} current={3} nonce={0} onCounts={onCounts} />);
 

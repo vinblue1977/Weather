@@ -106,7 +106,7 @@ export function tempAt(g: TempGrid, la: number, lo: number): number {
 }
 
 /** Cells per side of a tile's phase map: each cell is 1/CELLS of the tile. */
-export const CELLS = 16;
+export const CELLS = 64;
 
 /** Phase per cell (row-major, CELLS x CELLS) of one XYZ tile: 0 rain, 1 mix, 2 snow. */
 export function tilePhases(g: TempGrid, z: number, x: number, y: number): Uint8Array {
