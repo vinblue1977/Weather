@@ -156,6 +156,26 @@ export function chips(hours: Hour[]): { kind: 'rain' | 'snow'; text: string }[] 
   return out;
 }
 
+/** A dry hour with at least this chance of precipitation, in air this cold, could bring a few flakes. */
+const FLURRY_POP = 10;
+const FLURRY_MAX_TEMP_F = 37;
+
+/**
+ * "Flurries possible around 5 PM": the forecast says no snow or rain will fall, but at least two dry hours within
+ * three hours of each other are cold enough with a small chance of precipitation. Null when anything is forecast
+ * to fall in the next 24 hours, since the chips for that already say so.
+ */
+export function flurriesChip(hours: Hour[]): { kind: 'snow'; text: string } | null {
+  const win = hours.slice(0, AHEAD);
+  if (win.some((h) => hourWet(h) !== null)) return null;
+  const likely = win.filter((h) => (h.pop ?? 0) >= FLURRY_POP && h.temp <= FLURRY_MAX_TEMP_F);
+  const peak = likely.reduce<Hour | null>((best, h) => (best === null || (h.pop ?? 0) > (best.pop ?? 0) ? h : best), null);
+  if (!peak) return null;
+  const at = win.indexOf(peak);
+  const near = likely.filter((h) => Math.abs(win.indexOf(h) - at) <= 3);
+  return near.length >= 2 ? { kind: 'snow', text: `Flurries possible around ${fmtHour(peak.time)}` } : null;
+}
+
 /** The one-line headline, derived from what is falling now and what comes next. */
 export function headline(current: Current, hours: Hour[]): string {
   const win = hours.slice(0, AHEAD);
