@@ -11,6 +11,9 @@ import { WindLayer } from './WindLayer';
 /** CARTO key from the build (VITE_CARTO_KEY); empty in dev and tests, which use the keyless URL. */
 const CARTO_KEY = import.meta.env.VITE_CARTO_KEY;
 
+/** Most frames kept mounted after Pause (memory on small phones). */
+const WARM_MAX = 6;
+
 export interface TileCounts {
   loaded: number;
   failed: number;
@@ -109,12 +112,25 @@ export function TileMap({ view, onView, frames, current, marker, nonce, onCounts
   const lfIndex = lf === null ? -1 : frames.findIndex((t) => keyOf(t) === lf);
   const under = preload > 0 && lfIndex >= 0 && lfIndex !== current && !frameReady[current] ? lfIndex : null;
   useEffect(() => onUnder?.(under), [under]);
-  // Frames the preload has mounted stay mounted after Pause, so the next Play does not fetch them again. The set is only ever
-  // what the preload already mounted (never more than its batches allow), and is dropped when the tiles on screen change
-  // (pan or zoom) or after a retry, since those frames' tiles would load again anyway.
+  useEffect(() => () => onUnder?.(null), []);
+  // Frames the preload has mounted stay mounted after Pause (up to WARM_MAX of them, the ones nearest ahead of the current
+  // frame), so the next Play does not fetch them again. The set is only ever what the preload already mounted, is dropped
+  // when the tiles on screen change (pan or zoom) or after a retry, and loses frames that left the list. It is written in an
+  // effect, so rendering stays pure.
   const warm = useRef<{ sig: string; keys: Set<string> }>({ sig: '', keys: new Set() });
   const sig = `${nonce}|${tiles.map((t) => `${t.z}/${t.x}/${t.y}`).join(',')}`;
-  if (warm.current.sig !== sig) warm.current = { sig, keys: new Set() };
+  const framesKey = frames.map(keyOf).join('|');
+  useEffect(() => {
+    if (warm.current.sig !== sig) warm.current = { sig, keys: new Set() };
+    const listed = new Set(frames.map(keyOf));
+    const keys = new Set([...warm.current.keys].filter((k) => listed.has(k)));
+    if (preload > 0) {
+      keys.clear();
+      for (let k = 0; k < Math.min(preload, WARM_MAX, frames.length); k++) keys.add(keyOf(frames[(current + k) % frames.length] ?? null));
+    }
+    warm.current.keys = keys;
+  }, [sig, framesKey, preload, current]);
+  const warmKeys = warm.current.sig === sig ? warm.current.keys : null;
   // Warnings tiles: which urls failed (a later success clears it). Any failed tile on screen means warnings may be missing.
   const [alertErr, setAlertErr] = useState<{ nonce: number; map: Record<string, boolean> }>({ nonce, map: {} });
   const alertUrls = alerts ? tiles.map((t) => alertsUrl(t.z, t.x, t.y, alertsStamp)) : [];
@@ -188,8 +204,7 @@ export function TileMap({ view, onView, frames, current, marker, nonce, onCounts
           // The visible frame plus its neighbours stay mounted (the others are hidden), and playback mounts more
           // (`preload`, a few at a time), so playing and scrubbing show already-loaded tiles instead of blanks.
           const ahead = (i - current + frames.length) % frames.length < preload;
-          if (ahead) warm.current.keys.add(keyOf(time));
-          const near = ahead || warm.current.keys.has(keyOf(time)) || i === under || i === current || i === (current + 1) % frames.length || i === (current - 1 + frames.length) % frames.length;
+          const near = ahead || warmKeys?.has(keyOf(time)) || i === under || i === current || i === (current + 1) % frames.length || i === (current - 1 + frames.length) % frames.length;
           if (!near) return null;
           return (
             <div class={i === current || i === under ? 'frame' : 'frame hide'} key={`f${time ?? 'latest'}-${nonce}`} aria-hidden={i === current ? undefined : true}>

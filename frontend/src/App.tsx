@@ -1,4 +1,4 @@
-import { useEffect } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 
 import { TabBar } from './components/TabBar';
 import { useHash } from './hooks';
@@ -14,7 +14,13 @@ export function App() {
   const screen = screenFor(hash);
   // A new screen opens at the top, not where the last one was scrolled to.
   const path = hash.split('?')[0];
-  useEffect(() => window.scrollTo(0, 0), [path]);
+  // Not on first load (a deep link or reload keeps the browser's own position). Back also lands at the top: a hash router cannot
+  // tell Back from a tab tap (both fire popstate and hashchange), so it is not told apart.
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) first.current = false;
+    else window.scrollTo(0, 0);
+  }, [path]);
   return (
     <>
       <main class="screen">

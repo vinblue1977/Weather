@@ -34,7 +34,7 @@ describe('App', () => {
     act(() => {
       render(<App />, box);
     });
-    scrollTo.mockClear();
+    expect(scrollTo).not.toHaveBeenCalled(); // first load: left alone
     act(() => {
       location.hash = '#/map';
       window.dispatchEvent(new HashChangeEvent('hashchange'));

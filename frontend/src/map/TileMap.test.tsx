@@ -123,6 +123,17 @@ describe('TileMap', () => {
     expect(box.querySelectorAll('.frame')).toHaveLength(3);
   });
 
+  it('keeps at most six frames warm after Pause and drops those that left the list', () => {
+    const many = Array.from({ length: 12 }, (_, i) => `2026-11-30T21:${String(i * 5).padStart(2, '0')}:00Z`);
+    const props = { view: raleigh, onView: vi.fn(), nonce: 0, onCounts: vi.fn() };
+    mount(<TileMap {...props} frames={many} current={0} preload={12} />);
+    mount(<TileMap {...props} frames={many} current={0} preload={0} />);
+    // frames 0-5 kept, plus the previous neighbour (11): 7 in all.
+    expect(box.querySelectorAll('.frame')).toHaveLength(7);
+    mount(<TileMap {...props} frames={many.slice(6)} current={0} preload={0} />);
+    expect(box.querySelectorAll('.frame')).toHaveLength(many.slice(6).filter((_, i) => i <= 1 || i === 5).length);
+  });
+
   it('reports which frame stands in for the one that is still loading', () => {
     const onUnder = vi.fn<(i: number | null) => void>();
     const props = { view: raleigh, onView: vi.fn(), frames, nonce: 0, onCounts: vi.fn(), onUnder };
@@ -161,7 +172,7 @@ describe('TileMap', () => {
     expect(old.every((t) => !t.classList.contains('wait'))).toBe(true);
 
     mount(<TileMap {...props} current={2} preload={0} />);
-    expect(box.querySelectorAll('.frame')).toHaveLength(4); // the frames Play mounted stay mounted (see the Pause test)
+    expect(box.querySelectorAll('.frame')).toHaveLength(3);
     expect(box.querySelectorAll('.frame:not(.hide)')).toHaveLength(1);
   });
 

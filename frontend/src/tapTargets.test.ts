@@ -5,11 +5,15 @@ import appCss from './styles.css?raw';
 
 const css = appCss + mapCss;
 
-/** The declarations of the first rule whose selector is exactly `selector`. */
+/**
+ * Smoke test of the stylesheet text, not a rendered measurement: it only checks that the 44px rules are still declared.
+ * The declarations of the first rule whose selector list contains `selector` (alone or grouped with others).
+ */
 function rule(selector: string): string {
-  const m = new RegExp(`^${selector.replace(/[.[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`, 'm').exec(css);
-  if (!m) throw new Error(`no rule for ${selector}`);
-  return m[1] ?? '';
+  for (const m of css.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
+    if ((m[1] ?? '').split(',').some((s) => s.trim() === selector)) return m[2] ?? '';
+  }
+  throw new Error(`no rule for ${selector}`);
 }
 
 describe('tap targets are at least 44px', () => {

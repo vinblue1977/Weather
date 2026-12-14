@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RemoteCity } from './api';
 import type { City } from './cities';
+import { createCityStore } from './cities';
 import { planSync, startCitySync, syncCities } from './sync';
 
 const city = (name: string, lat: number, lon: number, alerts = true): City => ({ id: `${lat},${lon}`, name, state: 'NC', lat, lon, alerts });
@@ -128,5 +129,39 @@ describe('startCitySync', () => {
     store.change();
     await vi.advanceTimersByTimeAsync(50);
     expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe('city alert flags changed while alerts are off', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('stay off the server until alerts are enabled, then all reach it', async () => {
+    const store = createCityStore(null);
+    store.add({ name: 'Raleigh', state: 'NC', lat: 35.7721, lon: -78.6386 });
+    store.add({ name: 'Denver', state: 'CO', lat: 39.7392, lon: -104.9903 });
+    const [raleigh, denver] = store.get().cities;
+    const api = {
+      listCities: vi.fn().mockResolvedValue([remote('a', 'Raleigh', 35.7721, -78.6386, true)]),
+      removeCity: vi.fn(),
+      setCityAlerts: vi.fn(),
+      addCity: vi.fn(),
+    };
+    let on = false;
+    const sync = startCitySync(store, () => on, (cities) => syncCities(api as never, cities));
+
+    // Alerts are off: switching cities does nothing on the server.
+    store.setAlerts(raleigh?.id ?? '', false);
+    store.setAlerts(denver?.id ?? '', false);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(api.listCities).not.toHaveBeenCalled();
+
+    // Enabling alerts (runtime calls sync.now()) sends what was saved meanwhile.
+    on = true;
+    sync.now();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.setCityAlerts).toHaveBeenCalledWith('a', false);
+    expect(api.addCity).toHaveBeenCalledWith({ name: 'Denver', state: 'CO', lat: 39.7392, lon: -104.9903, alerts: false });
+    sync.stop();
   });
 });
