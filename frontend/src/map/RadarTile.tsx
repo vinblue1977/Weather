@@ -15,6 +15,12 @@ interface Props {
   top: number;
   onOk: () => void;
   onErr: () => void;
+  /** Called once the tile is drawn (downloaded and recoloured, or the plain tile). */
+  onReady?: () => void;
+  /** Called when the tile unmounts. */
+  onGone?: () => void;
+  /** Hide this tile: a newer frame's tile at the same spot is ready. */
+  covered?: boolean;
 }
 
 /** One canvas is reused for every tile, so recolouring allocates no canvas per tile. */
@@ -72,7 +78,7 @@ function recolored(snap: Snapshot, phases: Uint8Array | null): Promise<Blob | nu
  * change. The tile counts as loaded as soon as NOAA's image arrives, and as failed only when the plain (non-CORS) load
  * fails too. Mount it with a key that includes the url: a new url is a new tile.
  */
-export function RadarTile({ url, z, x, y, temps = null, left, top, onOk, onErr }: Props) {
+export function RadarTile({ url, z, x, y, temps = null, left, top, onOk, onErr, onReady, onGone, covered = false }: Props) {
   const [src, setSrc] = useState(url);
   const [cors, setCors] = useState(true);
   const [ready, setReady] = useState(false);
@@ -133,6 +139,11 @@ export function RadarTile({ url, z, x, y, temps = null, left, top, onOk, onErr }
     if (temps !== 'pending') paint(temps);
   }, [temps]);
 
+  useEffect(() => () => onGone?.(), []);
+  useEffect(() => {
+    if (ready) onReady?.();
+  }, [ready]);
+
   const onError = (e: Event) => {
     if (phase.current !== 'loading') {
       if (phase.current === 'swapped') {
@@ -155,5 +166,5 @@ export function RadarTile({ url, z, x, y, temps = null, left, top, onOk, onErr }
     onErr();
   };
 
-  return <img class={ready ? 'tile radar' : 'tile radar wait'} alt="" draggable={false} crossorigin={cors ? 'anonymous' : undefined} src={src} style={{ left: `${left}px`, top: `${top}px` }} onLoad={onLoad} onError={onError} />;
+  return <img class={ready && !covered ? 'tile radar' : 'tile radar wait'} alt="" draggable={false} crossorigin={cors ? 'anonymous' : undefined} src={src} style={{ left: `${left}px`, top: `${top}px` }} onLoad={onLoad} onError={onError} />;
 }

@@ -253,13 +253,24 @@ describe('MapScreen', () => {
     });
     expect(box.querySelector('img.tile')?.getAttribute('src')).toContain('/7/');
 
-    // Play advances the scrubber index, and manual scrub pauses it.
+    // Play first preloads the frames, then advances only to frames whose tiles are ready.
     const range = box.querySelector('input[type="range"]') as HTMLInputElement;
     const play = box.querySelector('button.playbtn') as HTMLButtonElement;
     expect(range.value).toBe('11');
     act(() => {
       play.click();
     });
+    expect(play.textContent).toBe('Loading frames…');
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(range.value).toBe('11'); // nothing loaded yet: no step
+    // Load tiles batch by batch (the preload mounts a few frames at a time) until Play starts.
+    for (let i = 0; i < 6 && play.textContent === 'Loading frames…'; i++) {
+      act(() => {
+        box.querySelectorAll('img.radar').forEach((img) => img.dispatchEvent(new Event('load')));
+      });
+    }
     expect(play.textContent).toBe('Pause');
     act(() => {
       vi.advanceTimersByTime(700);
@@ -271,6 +282,11 @@ describe('MapScreen', () => {
     });
     expect(play.textContent).toBe('Play');
     expect(range.value).toBe('5');
+
+    // Zooming out asks for tiles nobody has loaded yet.
+    act(() => {
+      (box.querySelector('button[aria-label="Zoom out"]') as HTMLButtonElement).click();
+    });
 
     // Tile errors show the retry button, and offline shows the offline banner.
     const active = box.querySelector('.frame:not(.hide)');
