@@ -1,6 +1,7 @@
 """The NWS client (retries, tolerance) and the alert parser, on a recorded-shape payload and made-up variations."""
 
 import json
+import types
 import urllib.error
 from pathlib import Path
 from typing import Any
@@ -27,8 +28,8 @@ class Response:
         return self.body
 
 
-def http_error(code: int) -> urllib.error.HTTPError:
-    return urllib.error.HTTPError("https://api.weather.gov", code, "x", {}, None)  # pyright: ignore[reportArgumentType]
+def http_error(code: int, headers: dict[str, str] | None = None) -> urllib.error.HTTPError:
+    return urllib.error.HTTPError("https://api.weather.gov", code, "x", headers or {}, None)  # pyright: ignore[reportArgumentType]
 
 
 @pytest.fixture
@@ -38,15 +39,25 @@ def web(monkeypatch: pytest.MonkeyPatch):
     seen: list[Any] = []
     sleeps: list[float] = []
 
+    clock = [0.0]  # a fake clock: sleeping, and a request that runs out its timeout, move it
+
     def urlopen(request: Any, timeout: float) -> Response:
         seen.append((request, timeout))
+        if script and isinstance(script[0], BaseException) and isinstance(script[0], TimeoutError):
+            clock[0] += timeout  # a timeout takes the whole timeout
         step = script.pop(0)
         if isinstance(step, BaseException):
             raise step
         return Response(step if isinstance(step, bytes) else json.dumps(step).encode())
 
     monkeypatch.setattr(nws.urllib.request, "urlopen", urlopen)
-    monkeypatch.setattr(nws.time, "sleep", sleeps.append)
+
+    def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        clock[0] += seconds
+
+    monkeypatch.setattr(nws, "time", types.SimpleNamespace(monotonic=lambda: clock[0], sleep=sleep, time=lambda: 1_000_000.0))
+    monkeypatch.setattr(nws.random, "random", lambda: 1.0)  # no jitter reduction: delays are the full backoff
     return script, seen, sleeps
 
 
@@ -64,7 +75,97 @@ def test_transient_errors_are_retried_with_backoff(web):
     script, seen, sleeps = web
     script += [http_error(503), TimeoutError(), FIXTURE]
     assert len(nws.fetch_point("1,2")) == 2
-    assert len(seen) == 3 and sleeps == list(nws.RETRY_DELAYS)
+    assert len(seen) == 3 and sleeps == [0.5, 1.0]
+
+
+def test_jitter_stays_between_half_and_full_backoff(web, monkeypatch):
+    script, _, sleeps = web
+    monkeypatch.setattr(nws.random, "random", lambda: 0.0)
+    script += [http_error(503), FIXTURE]
+    nws.fetch_point("1,2")
+    assert sleeps == [0.25]
+
+
+def test_retry_after_under_the_cap_is_honoured(web):
+    script, seen, sleeps = web
+    script += [http_error(429, {"Retry-After": "3"}), FIXTURE]
+    nws.fetch_point("1,2")
+    assert sleeps == [3.0] and len(seen) == 2
+
+
+def test_retry_after_over_the_cap_fails_the_point_without_more_requests(web):
+    script, seen, sleeps = web
+    script += [http_error(503, {"Retry-After": "120"}), FIXTURE]
+    with pytest.raises(nws.NwsError):
+        nws.fetch_point("1,2")
+    assert len(seen) == 1 and sleeps == []
+
+
+def test_an_http_date_retry_after_is_counted_from_now(web):
+    script, _, sleeps = web
+    # 3 s after the fake wall clock (1_000_000 = Mon, 12 Jan 1970 13:46:40 GMT)
+    script += [http_error(503, {"Retry-After": "Mon, 12 Jan 1970 13:46:43 GMT"}), FIXTURE]
+    nws.fetch_point("1,2")
+    assert sleeps == [3.0]
+
+
+def test_an_http_date_far_ahead_fails_the_point_at_once(web):
+    script, seen, _ = web
+    script += [http_error(503, {"Retry-After": "Mon, 12 Jan 1970 14:46:40 GMT"}), FIXTURE]
+    with pytest.raises(nws.NwsError, match="HTTP 503"):
+        nws.fetch_point("1,2")
+    assert len(seen) == 1
+
+
+def test_an_unreadable_retry_after_falls_back_to_backoff(web):
+    script, _, sleeps = web
+    script += [http_error(503, {"Retry-After": "soon"}), FIXTURE]
+    nws.fetch_point("1,2")
+    assert sleeps == [0.5]
+
+
+def test_the_failure_names_the_status_and_is_logged_once(web, caplog):
+    script, _, _ = web
+    script += [http_error(503, {"Retry-After": "120"})]
+    with caplog.at_level("WARNING", logger="alerts.nws"), pytest.raises(nws.NwsError, match="HTTP 503"):
+        nws.fetch_point("39.7684,-86.1581")
+    assert len(caplog.records) == 1 and "HTTP 503" in caplog.text and "39.7684" not in caplog.text
+
+
+def test_the_total_time_of_one_point_is_budgeted(web, monkeypatch):
+    script, seen, sleeps = web
+    monkeypatch.setattr(nws, "POINT_BUDGET", 2.0)  # backoff 0.5 fits; the next wait (1.0) plus a request would not
+    script += [http_error(503)] * 3
+    with pytest.raises(nws.NwsError):
+        nws.fetch_point("1,2")
+    assert len(seen) == 2 and sleeps == [0.5]
+    assert sum(sleeps) < nws.POINT_BUDGET
+
+
+def test_worst_case_stays_within_the_point_budget(web):
+    script, seen, sleeps = web
+    script += [TimeoutError()] * 3  # every request runs out its whole timeout
+    with pytest.raises(nws.NwsError):
+        nws.fetch_point("1,2")
+    elapsed = sum(sleeps) + sum(timeout for _, timeout in seen)  # the fake clock advanced by exactly these
+    assert len(seen) == nws.MAX_ATTEMPTS and elapsed <= nws.POINT_BUDGET < 45
+
+
+def test_a_request_never_starts_with_a_non_positive_timeout(web, monkeypatch):
+    script, seen, _ = web
+    monkeypatch.setattr(nws, "POINT_BUDGET", 6.0)
+    script += [http_error(429, {"Retry-After": "5"}), FIXTURE]  # the 5 s wait leaves 1 s of the 6: still positive
+    nws.fetch_point("1,2")
+    assert all(timeout > 0 for _, timeout in seen)
+
+
+def test_a_retried_point_logs_one_warning_without_the_point(web, caplog):
+    script, _, _ = web
+    script += [TimeoutError(), FIXTURE]
+    with caplog.at_level("WARNING", logger="alerts.nws"):
+        nws.fetch_point("39.7684,-86.1581")
+    assert [r.levelname for r in caplog.records] == ["WARNING"]
+    assert "39.7684" not in caplog.text and "2 attempts" in caplog.text
 
 
 def test_gives_up_after_the_retries(web):

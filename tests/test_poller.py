@@ -2,11 +2,14 @@
 
 import logging
 import threading
+import types
+import urllib.error
 from typing import Any
 
 import pytest
 
 from alerts import handler as poll_handler
+from alerts import nws as nws_client
 from alerts import poller
 from alerts.model import point_key
 from alerts.nws import NwsError
@@ -195,6 +198,21 @@ def test_run_fails_when_nws_fails_everywhere(table, pushes):
     nws.set(INDY, NwsError("down"))
     with pytest.raises(NwsError):
         run(table, nws, pushes)  # the Lambda fails, which is what the alarm watches
+
+
+def test_run_fails_only_after_every_point_used_its_retries(table, pushes, monkeypatch):
+    add_device(table, cities=[("Indianapolis", INDY), ("Chicago", CHICAGO)])
+    requests: list[str] = []
+
+    def urlopen(request: Any, timeout: float) -> Any:
+        requests.append(request.full_url)
+        raise urllib.error.HTTPError(request.full_url, 503, "down", {}, None)  # pyright: ignore[reportArgumentType]
+
+    monkeypatch.setattr(nws_client.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(nws_client, "time", types.SimpleNamespace(monotonic=lambda: 0.0, sleep=lambda s: None))
+    with pytest.raises(NwsError, match="every point"):
+        poller.run(table, nws_client.fetch_point, NOW, send=pushes)
+    assert len(requests) == 2 * nws_client.MAX_ATTEMPTS  # both points were retried before the run gave up
 
 
 def test_alert_with_nobody_notified_leaves_no_record(table, pushes):
