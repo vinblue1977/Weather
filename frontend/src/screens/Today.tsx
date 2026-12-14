@@ -10,7 +10,7 @@ import { StatStrip } from '../components/StatStrip';
 import { useActiveAlerts, useCities, useForecasts, useOnline } from '../hooks';
 import { alertsOfflineText, offlineText } from '../offlineCache';
 import { describeCode } from '../weather/codes';
-import { chips, headline, tiles, summaryFacts, tonightTip, tempRange } from '../weather/summary';
+import { chips, flurriesChip, headline, tiles, summaryFacts, tonightTip, tempRange } from '../weather/summary';
 import type { Forecast } from '../weather/types';
 import { cityStore } from '../data';
 import { useMemo, useState } from 'preact/hooks';
@@ -66,6 +66,7 @@ function Body({ f }: { f: Forecast }) {
   const today = f.days[0];
   const t = tiles(f.current, f.hours);
   const tip = tonightTip(f.hours);
+  const flurries = flurriesChip(f.hours);
   const range = tempRange(f.days);
   const span = range.max - range.min || 1;
   return (
@@ -88,8 +89,9 @@ function Body({ f }: { f: Forecast }) {
         <HourStrip hours={f.hours} days={f.days} hasFeels={f.source !== 'nws'} />
         <div class="chips">
           {chips(f.hours).map((c) => (
-            <div class={`chip ${c.kind}`}>● {c.text}</div>
+            <div key={c.kind} class={`chip ${c.kind}`}>● {c.text}</div>
           ))}
+          {flurries ? <div key="flurries" class="chip snow">● {flurries.text}</div> : null}
         </div>
       </section>
 

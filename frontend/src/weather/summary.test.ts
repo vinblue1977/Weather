@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { chips, compass, dayHours, dayWind, fmtAmount, fmtClock, fmtHour, headline, peakWindDir, tiles, tonightTip, weekday } from './summary';
+import { chips, compass, flurriesChip, dayHours, dayWind, fmtAmount, fmtClock, fmtHour, headline, peakWindDir, tiles, tonightTip, weekday } from './summary';
 import type { Current, Day, Hour } from './types';
 
 const current: Current = { time: '2026-11-29T16:00', temp: 54, feels: 49, humidity: 88, code: 63, isDay: true, wind: 24, gust: 38, dir: 225 };
@@ -178,5 +178,29 @@ describe('peakWindDir', () => {
   it('is null when nothing is known', () => {
     expect(peakWindDir([])).toBeNull();
     expect(peakWindDir([h(null, 90), h(10, null)])).toBeNull();
+  });
+});
+
+describe('flurriesChip', () => {
+  /** Dry hours with a given chance and temperature, starting at 4 PM. */
+  const dryHours = (spec: [number | null, number][]): Hour[] =>
+    spec.map(([pop, temp], i) => ({ ...(hours([['dry', temp]])[0] as Hour), time: `2026-11-29T${String((16 + i) % 24).padStart(2, '0')}:00`, pop }));
+
+  it('names the peak hour when two or more cold dry hours have a chance', () => {
+    expect(flurriesChip(dryHours([[5, 36], [12, 36], [14, 35], [8, 35]]))).toEqual({ kind: 'snow', text: 'Flurries possible around 6 PM' });
+  });
+  it('stays quiet for one marginal hour, warm air, no chance or unknown chance', () => {
+    expect(flurriesChip(dryHours([[12, 36], [3, 36]]))).toBeNull();
+    expect(flurriesChip(dryHours([[14, 41], [14, 41]]))).toBeNull();
+    expect(flurriesChip(dryHours([[0, 30], [9, 30]]))).toBeNull();
+    expect(flurriesChip(dryHours([[null, 30], [null, 30]]))).toBeNull();
+  });
+  it('leaves it to the snow chip when snow is forecast, and ignores rain hours', () => {
+    expect(flurriesChip(hours([...rep('dry', 30, 3), ...rep('snow', 30, 2)]))).toBeNull();
+    expect(flurriesChip(hours(rep('rain', 34, 4)))).toBeNull();
+  });
+  it('only looks 24 hours ahead', () => {
+    const far = dryHours([...Array.from({ length: 24 }, () => [0, 30] as [number, number]), [15, 30], [15, 30]]);
+    expect(flurriesChip(far)).toBeNull();
   });
 });
