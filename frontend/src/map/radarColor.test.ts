@@ -102,6 +102,16 @@ describe('recolor', () => {
     expect(run([10, 120, 200, 0], all(2), 1)).toEqual([10, 120, 200, 0]);
   });
 
+  it('writes the weighted blend of the three colours for a pixel in the fade band', () => {
+    const w = encodeWarmth(34.5);
+    const want = colorAt(0, w);
+    const out = run(hue(225), new Uint8Array(CELLS * CELLS).fill(w), 1);
+    near(out, want, 1);
+    // Strictly between pure snow and pure mix.
+    expect(want).not.toEqual([...colorFor(0, 2)]);
+    expect(want).not.toEqual([...colorFor(0, 1)]);
+  });
+
   it('picks the type by where the pixel is on the tile', () => {
     const warmth = new Uint8Array(CELLS * CELLS).fill(encodeWarmth(60)); // rain everywhere ...
     for (let cy = 0; cy < CELLS; cy++) for (let cx = CELLS / 2; cx < CELLS; cx++) warmth[cy * CELLS + cx] = encodeWarmth(20); // ... but snow on the right half

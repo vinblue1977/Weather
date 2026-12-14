@@ -33,10 +33,11 @@ export function phaseWeights(wetF: number): PhaseWeights {
 
 /** Wet-bulb °F from air temperature °F and relative humidity % (Stull's 2011 fit, good from 5 to 99% and -20 to 50°C). */
 export function wetBulbF(tempF: number, rh: number): number {
-  const t = ((tempF - 32) * 5) / 9;
+  const t = Math.min(50, Math.max(-20, ((tempF - 32) * 5) / 9));
   const h = Math.min(99, Math.max(5, rh));
   const w = t * Math.atan(0.151977 * Math.sqrt(h + 8.313659)) + Math.atan(t + h) - Math.atan(h - 1.676331) + 0.00391838 * h ** 1.5 * Math.atan(0.023101 * h) - 4.686035;
-  return (w * 9) / 5 + 32;
+  // Wet-bulb is never above the air temperature (the fit is only meant for -20 to 50°C, so colder or hotter air is clamped before it).
+  return Math.min(tempF, (w * 9) / 5 + 32);
 }
 
 const FORECAST = 'https://api.open-meteo.com/v1/forecast';
@@ -80,14 +81,18 @@ export async function fetchTemps(fetcher: typeof fetch): Promise<TempGrid | null
     if (!res.ok) return null;
     const body: unknown = await res.json();
     if (!Array.isArray(body) || body.length !== ROWS * COLS) return null;
-    const temps: number[] = [];
+    const air: number[] = [];
+    const wet: number[] = [];
     for (const item of body) {
       const cur = (item as { current?: { temperature_2m?: unknown; relative_humidity_2m?: unknown } } | null)?.current;
       const t = cur?.temperature_2m;
       if (typeof t !== 'number' || !Number.isFinite(t)) return null;
+      air.push(t);
       const rh = cur?.relative_humidity_2m;
-      temps.push(typeof rh === 'number' && Number.isFinite(rh) ? wetBulbF(t, rh) : t);
+      wet.push(typeof rh === 'number' && Number.isFinite(rh) ? wetBulbF(t, rh) : NaN);
     }
+    // Wet-bulb everywhere or air temperature everywhere: a grid that mixed the two would invent a rain/snow boundary between them.
+    const temps = wet.every(Number.isFinite) ? wet : air;
     return { temps };
   } catch {
     return null;

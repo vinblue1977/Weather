@@ -25,7 +25,7 @@ export const ORANGE: Rgb = [255, 149, 0];
 export const RED: Rgb = [255, 59, 48];
 export const RAIN: readonly Rgb[] = [BLUE, TEAL, GREEN, YELLOW, ORANGE, RED];
 
-/** Snow: weakest to most intense, white to violet, so it never looks like rain's blue. */
+/** Snow: weakest to most intense, pale blue-white to violet. The light end is paler and bluer than rain's saturated blue. */
 export const SNOW: readonly Rgb[] = [
   [190, 232, 255],
   [190, 212, 255],

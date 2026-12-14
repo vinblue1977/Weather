@@ -33,6 +33,11 @@ describe('wetBulbF', () => {
     expect(wetBulbF(36, 99)).toBeCloseTo(36, 0);
   });
 
+  it('stays finite and below the air temperature in extreme cold', () => {
+    expect(Number.isFinite(wetBulbF(-30, 60))).toBe(true);
+    expect(wetBulbF(-30, 60)).toBeLessThanOrEqual(-30);
+  });
+
   it('matches known values', () => {
     expect(wetBulbF(68, 50)).toBeCloseTo(56.7, 0); // 20°C, 50% RH: 13.7°C
   });
@@ -89,6 +94,9 @@ describe('fetchTemps', () => {
     const g = await fetchTemps(ok(humid));
     expect(g?.temps[0]).toBeCloseTo(wetBulbF(36, 80));
     expect(g?.temps[0]).toBeLessThan(36);
+    // One point without humidity: every point uses the air temperature, never a mix of the two.
+    const partial = humid.map((p, i) => (i === 3 ? { current: { temperature_2m: 36 } } : p));
+    expect((await fetchTemps(ok(partial)))?.temps.every((v) => v === 36)).toBe(true);
     expect(new URL(tempsUrl()).searchParams.get('current')).toContain('relative_humidity_2m');
   });
 
