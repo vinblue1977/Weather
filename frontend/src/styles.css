@@ -211,8 +211,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--blue); outline-
 .acard.warm h3 { color: var(--amber); }
 .acard .when { font-size: calc(0.9375rem * 16 / 14); color: var(--mute); margin-top: 4px; }
 .acard p { font-size: calc(1rem * 16 / 14); line-height: 1.5; color: #d3d8e0; margin-top: 8px; }
-.acard details { margin-top: 8px; font-size: calc(0.9375rem * 16 / 14); color: var(--blue); }
-.acard summary { cursor: pointer; padding: 13px 0; margin-top: -8px; } /* 44px tall; the negative margin keeps the spacing */
+.acard details { margin: 0 0 -10px; font-size: calc(0.9375rem * 16 / 14); color: var(--blue); }
+.acard summary { cursor: pointer; padding: 8px 0 18px; } /* 44px tall: the text sits 8px under the paragraph as before, the extra height reaches down into the gap above the tags (details margin-bottom) */
 .acard .full { white-space: pre-line; }
 .acard .meta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 .acard .meta span { background: #ffffff14; border-radius: 99px; padding: 5px 11px; font-size: calc(0.9062rem * 16 / 14); }

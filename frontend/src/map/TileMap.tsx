@@ -114,23 +114,16 @@ export function TileMap({ view, onView, frames, current, marker, nonce, onCounts
   useEffect(() => onUnder?.(under), [under]);
   useEffect(() => () => onUnder?.(null), []);
   // Frames the preload has mounted stay mounted after Pause (up to WARM_MAX of them, the ones nearest ahead of the current
-  // frame), so the next Play does not fetch them again. The set is only ever what the preload already mounted, is dropped
-  // when the tiles on screen change (pan or zoom) or after a retry, and loses frames that left the list. It is written in an
-  // effect, so rendering stays pure.
-  const warm = useRef<{ sig: string; keys: Set<string> }>({ sig: '', keys: new Set() });
+  // frame), so the next Play does not fetch them again. The set lives in state, written by an effect while playing; what render
+  // uses is derived from it, so it never counts a frame that left the list or belongs to other tiles (pan, zoom, retry).
   const sig = `${nonce}|${tiles.map((t) => `${t.z}/${t.x}/${t.y}`).join(',')}`;
-  const framesKey = frames.map(keyOf).join('|');
+  const [warm, setWarm] = useState<{ sig: string; keys: string[] }>({ sig: '', keys: [] });
   useEffect(() => {
-    if (warm.current.sig !== sig) warm.current = { sig, keys: new Set() };
-    const listed = new Set(frames.map(keyOf));
-    const keys = new Set([...warm.current.keys].filter((k) => listed.has(k)));
-    if (preload > 0) {
-      keys.clear();
-      for (let k = 0; k < Math.min(preload, WARM_MAX, frames.length); k++) keys.add(keyOf(frames[(current + k) % frames.length] ?? null));
-    }
-    warm.current.keys = keys;
-  }, [sig, framesKey, preload, current]);
-  const warmKeys = warm.current.sig === sig ? warm.current.keys : null;
+    if (preload <= 0) return;
+    const keys = Array.from({ length: Math.min(preload, WARM_MAX, frames.length) }, (_, k) => keyOf(frames[(current + k) % frames.length] ?? null));
+    setWarm((w) => (w.sig === sig && w.keys.join('|') === keys.join('|') ? w : { sig, keys }));
+  }, [sig, preload, current, frames.map(keyOf).join('|')]);
+  const warmKeys = new Set(warm.sig === sig ? warm.keys : []);
   // Warnings tiles: which urls failed (a later success clears it). Any failed tile on screen means warnings may be missing.
   const [alertErr, setAlertErr] = useState<{ nonce: number; map: Record<string, boolean> }>({ nonce, map: {} });
   const alertUrls = alerts ? tiles.map((t) => alertsUrl(t.z, t.x, t.y, alertsStamp)) : [];

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import mapCss from './map/map.css?raw';
 import appCss from './styles.css?raw';
 
-const css = appCss + mapCss;
+const css = (appCss + mapCss).replace(/\/\*[\s\S]*?\*\//g, '');
 
 /**
  * Smoke test of the stylesheet text, not a rendered measurement: it only checks that the 44px rules are still declared.
@@ -24,7 +24,7 @@ describe('tap targets are at least 44px', () => {
     expect(rule('.clear')).toMatch(/width:\s*44px/);
     expect(rule('.clear')).toMatch(/height:\s*44px/);
   });
-  it('the Full alert summary pads to 44px (17px line + 2 x 13px)', () => {
-    expect(rule('.acard summary')).toMatch(/padding:\s*13px 0/);
+  it('the Full alert summary pads to 44px (8px + 18px line + 18px)', () => {
+    expect(rule('.acard summary')).toMatch(/padding:\s*8px 0 18px/);
   });
 });

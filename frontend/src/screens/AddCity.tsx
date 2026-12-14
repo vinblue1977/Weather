@@ -12,7 +12,11 @@ const baseLabel = (p: Place) => `Add ${[p.name, p.county, p.stateName || p.state
 function addLabel(p: Place, all: readonly Place[], i: number): string {
   const base = baseLabel(p);
   // Two ZIP codes of one city have no county: tell them apart by position on the map.
-  return all.some((q, j) => j !== i && baseLabel(q) === base) ? `${base} (${p.lat.toFixed(2)}, ${p.lon.toFixed(2)})` : base;
+  if (!all.some((q, j) => j !== i && baseLabel(q) === base)) return base;
+  const at = (d: number) => `${base} (${p.lat.toFixed(d)}, ${p.lon.toFixed(d)})`;
+  // Add decimals until the label is unique among the results; identical coordinates fall back to the result's position.
+  for (const d of [2, 4]) if (!all.some((q, j) => j !== i && `${baseLabel(q)} (${q.lat.toFixed(d)}, ${q.lon.toFixed(d)})` === at(d))) return at(d);
+  return `${at(4)}, result ${i + 1}`;
 }
 
 export function AddCity() {

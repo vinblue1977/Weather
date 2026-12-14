@@ -88,14 +88,16 @@ describe('AddCity', () => {
     const chicagoB: Place = { name: 'Chicago Peak', state: 'IL', stateName: 'Illinois', county: 'Will County', lat: 41.5, lon: -88.1 };
     const zipA: Place = { name: 'Urbana', state: 'IL', stateName: 'Illinois', county: '', lat: 40.1101, lon: -88.2 };
     const zipB: Place = { name: 'Urbana', state: 'IL', stateName: 'Illinois', county: '', lat: 40.1201, lon: -88.3 };
-    vi.spyOn(data, 'findPlaces').mockResolvedValue([chicagoA, chicagoB, zipA, zipB]);
+    const zipC: Place = { ...zipA, lat: 40.1149, lon: -88.2 };
+    const zipD: Place = { ...zipA, lat: 40.1149, lon: -88.2 };
+    vi.spyOn(data, 'findPlaces').mockResolvedValue([chicagoA, chicagoB, zipA, zipB, zipC, zipD]);
     mount(<AddCity />);
     typeSearch('Chicago');
     await act(async () => {
       await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
     });
     const names = [...box.querySelectorAll('button.plus')].map((b) => b.getAttribute('aria-label'));
-    expect(names).toEqual(['Add Chicago Peak, Cook County, Illinois', 'Add Chicago Peak, Will County, Illinois', 'Add Urbana, Illinois (40.11, -88.20)', 'Add Urbana, Illinois (40.12, -88.30)']);
+    expect(names).toEqual(['Add Chicago Peak, Cook County, Illinois', 'Add Chicago Peak, Will County, Illinois', 'Add Urbana, Illinois (40.1101, -88.2000)', 'Add Urbana, Illinois (40.12, -88.30)', 'Add Urbana, Illinois (40.1149, -88.2000), result 5', 'Add Urbana, Illinois (40.1149, -88.2000), result 6']);
     expect(new Set(names).size).toBe(names.length);
   });
 
