@@ -261,6 +261,8 @@ describe('MapScreen', () => {
       play.click();
     });
     expect(play.textContent).toBe('Loading frames…');
+    expect(play.getAttribute('aria-label')).toBe('Loading frames, tap to cancel');
+    expect(play.title).toBe('Tap to cancel');
     act(() => {
       vi.advanceTimersByTime(2000);
     });
@@ -272,6 +274,7 @@ describe('MapScreen', () => {
       });
     }
     expect(play.textContent).toBe('Pause');
+    expect(play.getAttribute('aria-label')).toBeNull();
     act(() => {
       vi.advanceTimersByTime(700);
     });

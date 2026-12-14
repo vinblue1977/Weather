@@ -108,6 +108,7 @@ export function MapScreen() {
   // Play: preload the frames (a few at a time), then step to the next frame only once its tiles are ready.
   const [ready, setReady] = useState<boolean[]>([]);
   const [started, setStarted] = useState(false);
+  const [underIdx, setUnderIdx] = useState<number | null>(null);
   const enough = mostReady(ready);
   useEffect(() => {
     if (!playing) {
@@ -154,7 +155,9 @@ export function MapScreen() {
     if (raw === 'ready') setLoadedOnce(true);
   }, [raw]);
   const status = raw === 'loading' && loadedOnce ? 'ready' : raw;
-  const offset = offsets[index] ?? 0;
+  // While an earlier frame's tiles stand in for one still loading, the label names the frame actually on screen.
+  const standIn = playing && underIdx !== null && underIdx !== index;
+  const offset = offsets[standIn ? underIdx : index] ?? 0;
 
   return (
     <>
@@ -184,6 +187,7 @@ export function MapScreen() {
           onAlertsFailed={setAlertsFailed}
           preload={playing ? preloadCount(ready, index) : 0}
           onFrames={setReady}
+          onUnder={setUnderIdx}
         />
         <div class="zoom">
           <button type="button" aria-label="Zoom in" onClick={() => setView((v) => zoomBy(v, 1))}>+</button>
@@ -201,8 +205,8 @@ export function MapScreen() {
       </div>
       <div class="card scrub">
         <div class="scrubtop">
-          <b>{frameLabel(now, offset)}</b>
-          <button type="button" class="playbtn" onClick={() => setPlaying((p) => !p)}>{loadingFrames ? 'Loading frames…' : playing ? 'Pause' : 'Play'}</button>
+          <b class={standIn ? 'stale' : undefined}>{frameLabel(now, offset)}</b>
+          <button type="button" class="playbtn" aria-label={loadingFrames ? 'Loading frames, tap to cancel' : undefined} title={loadingFrames ? 'Tap to cancel' : undefined} onClick={() => setPlaying((p) => !p)}>{loadingFrames ? 'Loading frames…' : playing ? 'Pause' : 'Play'}</button>
         </div>
         <input
           type="range"

@@ -11,6 +11,9 @@ import { WindLayer } from './WindLayer';
 /** CARTO key from the build (VITE_CARTO_KEY); empty in dev and tests, which use the keyless URL. */
 const CARTO_KEY = import.meta.env.VITE_CARTO_KEY;
 
+/** Most frames kept mounted after Pause (memory on small phones). */
+const WARM_MAX = 6;
+
 export interface TileCounts {
   loaded: number;
   failed: number;
@@ -41,10 +44,12 @@ interface Props {
   preload?: number;
   /** Told, per frame, whether all its tiles on screen have settled (drawn or failed). */
   onFrames?: (ready: boolean[]) => void;
+  /** Told which frame's tiles stand in for the current one while it loads (null: none), so the screen can label the right time. */
+  onUnder?: (index: number | null) => void;
 }
 
 /** A small slippy map: dark base tiles with radar frames on top. Drag to pan; pinch or the buttons zoom. No map library. */
-export function TileMap({ view, onView, frames, current, marker, nonce, onCounts, temps, wind, alerts = false, alertsStamp = 0, onAlertsFailed, preload = 0, onFrames }: Props) {
+export function TileMap({ view, onView, frames, current, marker, nonce, onCounts, temps, wind, alerts = false, alertsStamp = 0, onAlertsFailed, preload = 0, onFrames, onUnder }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Size>({ w: 360, h: 420 });
   // Fingers (or the mouse button) currently down, by pointer id, in box px. One drags; two pinch.
@@ -106,6 +111,19 @@ export function TileMap({ view, onView, frames, current, marker, nonce, onCounts
   const lf = lastFull.current && lastFull.current.nonce === nonce ? lastFull.current.key : null;
   const lfIndex = lf === null ? -1 : frames.findIndex((t) => keyOf(t) === lf);
   const under = preload > 0 && lfIndex >= 0 && lfIndex !== current && !frameReady[current] ? lfIndex : null;
+  useEffect(() => onUnder?.(under), [under]);
+  useEffect(() => () => onUnder?.(null), []);
+  // Frames the preload has mounted stay mounted after Pause (up to WARM_MAX of them, the ones nearest ahead of the current
+  // frame), so the next Play does not fetch them again. The set lives in state, written by an effect while playing; what render
+  // uses is derived from it, so it never counts a frame that left the list or belongs to other tiles (pan, zoom, retry).
+  const sig = `${nonce}|${tiles.map((t) => `${t.z}/${t.x}/${t.y}`).join(',')}`;
+  const [warm, setWarm] = useState<{ sig: string; keys: string[] }>({ sig: '', keys: [] });
+  useEffect(() => {
+    if (preload <= 0) return;
+    const keys = Array.from({ length: Math.min(preload, WARM_MAX, frames.length) }, (_, k) => keyOf(frames[(current + k) % frames.length] ?? null));
+    setWarm((w) => (w.sig === sig && w.keys.join('|') === keys.join('|') ? w : { sig, keys }));
+  }, [sig, preload, current, frames.map(keyOf).join('|')]);
+  const warmKeys = new Set(warm.sig === sig ? warm.keys : []);
   // Warnings tiles: which urls failed (a later success clears it). Any failed tile on screen means warnings may be missing.
   const [alertErr, setAlertErr] = useState<{ nonce: number; map: Record<string, boolean> }>({ nonce, map: {} });
   const alertUrls = alerts ? tiles.map((t) => alertsUrl(t.z, t.x, t.y, alertsStamp)) : [];
@@ -179,7 +197,7 @@ export function TileMap({ view, onView, frames, current, marker, nonce, onCounts
           // The visible frame plus its neighbours stay mounted (the others are hidden), and playback mounts more
           // (`preload`, a few at a time), so playing and scrubbing show already-loaded tiles instead of blanks.
           const ahead = (i - current + frames.length) % frames.length < preload;
-          const near = ahead || i === under || i === current || i === (current + 1) % frames.length || i === (current - 1 + frames.length) % frames.length;
+          const near = ahead || warmKeys?.has(keyOf(time)) || i === under || i === current || i === (current + 1) % frames.length || i === (current - 1 + frames.length) % frames.length;
           if (!near) return null;
           return (
             <div class={i === current || i === under ? 'frame' : 'frame hide'} key={`f${time ?? 'latest'}-${nonce}`} aria-hidden={i === current ? undefined : true}>
