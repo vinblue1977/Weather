@@ -122,7 +122,7 @@ export function MapScreen() {
     const id = setTimeout(() => setStarted(true), PRELOAD_MAX_MS); // go with what has loaded
     return () => clearTimeout(id);
   }, [playing, started, enough]);
-  const loadingFrames = playing && !started;
+  const loadingFrames = playing && !started && !enough;
   const next = (index + 1) % offsets.length;
   const nextReady = ready[next] === true;
   const shownAt = useRef(Date.now());
@@ -130,7 +130,7 @@ export function MapScreen() {
     shownAt.current = Date.now();
   }, [index, started]);
   useEffect(() => {
-    if (!playing || !started) return;
+    if (!playing || !started || !offsets.length) return;
     const id = setTimeout(() => setIndex(next), nextDelay(Date.now() - shownAt.current, nextReady));
     return () => clearTimeout(id);
   }, [playing, started, index, next, nextReady]);

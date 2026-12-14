@@ -17,6 +17,8 @@ interface Props {
   onErr: () => void;
   /** Called once the tile is drawn (downloaded and recoloured, or the plain tile). */
   onReady?: () => void;
+  /** Called when the tile unmounts. */
+  onGone?: () => void;
   /** Hide this tile: a newer frame's tile at the same spot is ready. */
   covered?: boolean;
 }
@@ -76,7 +78,7 @@ function recolored(snap: Snapshot, phases: Uint8Array | null): Promise<Blob | nu
  * change. The tile counts as loaded as soon as NOAA's image arrives, and as failed only when the plain (non-CORS) load
  * fails too. Mount it with a key that includes the url: a new url is a new tile.
  */
-export function RadarTile({ url, z, x, y, temps = null, left, top, onOk, onErr, onReady, covered = false }: Props) {
+export function RadarTile({ url, z, x, y, temps = null, left, top, onOk, onErr, onReady, onGone, covered = false }: Props) {
   const [src, setSrc] = useState(url);
   const [cors, setCors] = useState(true);
   const [ready, setReady] = useState(false);
@@ -137,6 +139,7 @@ export function RadarTile({ url, z, x, y, temps = null, left, top, onOk, onErr, 
     if (temps !== 'pending') paint(temps);
   }, [temps]);
 
+  useEffect(() => () => onGone?.(), []);
   useEffect(() => {
     if (ready) onReady?.();
   }, [ready]);

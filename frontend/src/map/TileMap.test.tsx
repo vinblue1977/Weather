@@ -73,11 +73,11 @@ describe('TileMap', () => {
 
   it('keeps showing the previous frame\'s tile where the new frame\'s tile is still loading', () => {
     const props = { view: raleigh, onView: vi.fn(), frames, nonce: 0, onCounts: vi.fn() };
-    mount(<TileMap {...props} current={0} />);
+    mount(<TileMap {...props} current={0} preload={1} />);
     act(() => {
       box.querySelectorAll('.frame')[0]?.querySelectorAll('img.radar').forEach((img) => img.dispatchEvent(new Event('load')));
     });
-    mount(<TileMap {...props} current={1} />);
+    mount(<TileMap {...props} current={1} preload={1} />);
 
     const els = [...box.querySelectorAll('.frame')];
     const old = els.find((f) => !f.classList.contains('hide') && f.getAttribute('aria-hidden') === 'true');
@@ -90,6 +90,52 @@ describe('TileMap', () => {
     act(() => {
       box.querySelectorAll('.frame:not([aria-hidden])')[0]?.querySelectorAll('img.radar').forEach((img) => img.dispatchEvent(new Event('load')));
     });
+    expect(box.querySelectorAll('.frame:not(.hide)')).toHaveLength(1);
+  });
+
+  const loadAll = (sel: string) =>
+    act(() => {
+      box.querySelectorAll(sel).forEach((img) => img.dispatchEvent(new Event('load')));
+    });
+
+  it('forgets a frame as ready once it unmounts (after Pause), so Play preloads it again', () => {
+    const onFrames = vi.fn<(r: boolean[]) => void>();
+    const props = { view: raleigh, onView: vi.fn(), frames, nonce: 0, onCounts: vi.fn(), onFrames };
+    mount(<TileMap {...props} current={0} preload={4} />);
+    loadAll('img.radar');
+    expect(onFrames.mock.calls.at(-1)?.[0]).toEqual([true, true, true, true]);
+    mount(<TileMap {...props} current={0} preload={0} />); // frame 2 is out of range and unmounts
+    expect(onFrames.mock.calls.at(-1)?.[0]).toEqual([true, true, false, true]);
+  });
+
+  it('falls back to the frame by its time when the frame list shifts', () => {
+    const a = ['2026-11-30T21:15:00Z', '2026-11-30T21:30:00Z', '2026-11-30T21:45:00Z', null];
+    const b = ['2026-11-30T21:30:00Z', '2026-11-30T21:45:00Z', '2026-11-30T22:00:00Z', null];
+    const props = { view: raleigh, onView: vi.fn(), nonce: 0, onCounts: vi.fn(), preload: 1 };
+    mount(<TileMap {...props} frames={a} current={1} />);
+    loadAll('.frame:not(.hide) img.radar'); // the 21:30 frame is fully drawn
+    mount(<TileMap {...props} frames={b} current={2} />); // 22:00 is current; 21:30 moved to index 0
+    const under = [...box.querySelectorAll('.frame:not(.hide)')].filter((f) => f.getAttribute('aria-hidden') === 'true');
+    expect(under).toHaveLength(1);
+    const src = under[0]?.querySelector('img.radar')?.getAttribute('src') ?? '';
+    expect(decodeURIComponent(src)).toContain('21:30:00');
+  });
+
+  it('keeps the old tile where the new frame\'s tile failed, and does not use the fallback outside playback', () => {
+    const props = { view: raleigh, onView: vi.fn(), frames, nonce: 0, onCounts: vi.fn() };
+    mount(<TileMap {...props} current={0} preload={1} />);
+    loadAll('.frame:not(.hide) img.radar');
+    mount(<TileMap {...props} current={1} preload={1} />);
+    const cur = [...box.querySelectorAll('.frame:not([aria-hidden]) img.radar')];
+    act(() => {
+      for (let i = 0; i < 2; i++) cur.forEach((img) => img.dispatchEvent(new Event('error')));
+    });
+    const old = [...box.querySelectorAll('.frame[aria-hidden="true"]:not(.hide) img.radar')];
+    expect(old.length).toBeGreaterThan(0);
+    expect(old.every((t) => !t.classList.contains('wait'))).toBe(true);
+
+    mount(<TileMap {...props} current={2} preload={0} />);
+    expect(box.querySelectorAll('.frame')).toHaveLength(3);
     expect(box.querySelectorAll('.frame:not(.hide)')).toHaveLength(1);
   });
 

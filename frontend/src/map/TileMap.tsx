@@ -78,21 +78,34 @@ export function TileMap({ view, onView, frames, current, marker, nonce, onCounts
 
   useEffect(() => onCounts({ loaded, failed, total }), [loaded, failed, total]);
 
-  // Tiles that are drawn (or failed), per url: the basis for "is this frame ready". Tagged with nonce like `stored`.
-  const [drawn, setDrawn] = useState<{ nonce: number; map: Record<string, true> }>({ nonce, map: {} });
-  const settle = (url: string) => setDrawn((r) => ({ nonce, map: { ...(r.nonce === nonce ? r.map : {}), [url]: true } }));
-  const settled = drawn.nonce === nonce ? drawn.map : {};
-  const frameReady = frames.map((time) => tiles.every((t) => settled[radarUrl(time, t.z, t.x, t.y)]));
+  // Tiles currently mounted that are drawn, or failed, by url: the basis for "is this frame ready". A tile leaves the sets when
+  // it unmounts (its frame moved out of range, or a retry), so a frame that must load again is not reported ready. Ref-backed
+  // sets with a counter, so one tile does not copy a map.
+  const drawn = useRef(new Set<string>());
+  const bad = useRef(new Set<string>());
+  const [, setTick] = useState(0);
+  const mark = (set: Set<string>, url: string, on: boolean) => {
+    if (on === set.has(url)) return;
+    if (on) set.add(url);
+    else set.delete(url);
+    setTick((n) => n + 1);
+  };
+  const frameReady = frames.map((time) => tiles.every((t) => {
+    const u = radarUrl(time, t.z, t.x, t.y);
+    return drawn.current.has(u) || bad.current.has(u);
+  }));
   const readyKey = frameReady.map((r) => (r ? 1 : 0)).join('');
   useEffect(() => onFrames?.(frameReady), [readyKey]);
-  // The last frame that was fully drawn. While the current frame is still loading, its missing tiles show this frame's
-  // tiles instead of a hole.
-  const lastFull = useRef<number | null>(null);
+  // The last frame that was fully drawn, by time (frame positions shift when the times refresh). While the current frame
+  // is still loading, its missing tiles show this frame's tiles instead of a hole. Only used while playing (`preload`).
+  const lastFull = useRef<{ nonce: number; key: string } | null>(null);
+  const keyOf = (time: string | null) => time ?? 'latest';
   useEffect(() => {
-    if (frameReady[current]) lastFull.current = current;
+    if (frameReady[current]) lastFull.current = { nonce, key: keyOf(frames[current] ?? null) };
   }, [readyKey, current]);
-  const under = lastFull.current !== null && lastFull.current !== current && lastFull.current < frames.length && !frameReady[current] ? lastFull.current : null;
-
+  const lf = lastFull.current && lastFull.current.nonce === nonce ? lastFull.current.key : null;
+  const lfIndex = lf === null ? -1 : frames.findIndex((t) => keyOf(t) === lf);
+  const under = preload > 0 && lfIndex >= 0 && lfIndex !== current && !frameReady[current] ? lfIndex : null;
   // Warnings tiles: which urls failed (a later success clears it). Any failed tile on screen means warnings may be missing.
   const [alertErr, setAlertErr] = useState<{ nonce: number; map: Record<string, boolean> }>({ nonce, map: {} });
   const alertUrls = alerts ? tiles.map((t) => alertsUrl(t.z, t.x, t.y, alertsStamp)) : [];
@@ -173,7 +186,7 @@ export function TileMap({ view, onView, frames, current, marker, nonce, onCounts
               {tiles.map((t) => {
                 const url = radarUrl(time, t.z, t.x, t.y);
                 return (
-                  <RadarTile key={url} url={url} z={t.z} x={t.x} y={t.y} temps={temps} left={t.left} top={t.top} covered={i === under && Boolean(settled[radarUrl(currentTime, t.z, t.x, t.y)])} onOk={() => record(url, 'ok')} onErr={() => { record(url, 'err'); settle(url); }} onReady={() => settle(url)} />
+                  <RadarTile key={url} url={url} z={t.z} x={t.x} y={t.y} temps={temps} left={t.left} top={t.top} covered={i === under && drawn.current.has(radarUrl(currentTime, t.z, t.x, t.y))} onOk={() => record(url, 'ok')} onErr={() => { record(url, 'err'); mark(bad.current, url, true); }} onReady={() => mark(drawn.current, url, true)} onGone={() => { mark(drawn.current, url, false); mark(bad.current, url, false); }} />
                 );
               })}
             </div>
