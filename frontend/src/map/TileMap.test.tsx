@@ -98,14 +98,40 @@ describe('TileMap', () => {
       box.querySelectorAll(sel).forEach((img) => img.dispatchEvent(new Event('load')));
     });
 
-  it('forgets a frame as ready once it unmounts (after Pause), so Play preloads it again', () => {
+  it('keeps preloaded frames mounted and ready after Pause, so the next Play does not load them again', () => {
     const onFrames = vi.fn<(r: boolean[]) => void>();
     const props = { view: raleigh, onView: vi.fn(), frames, nonce: 0, onCounts: vi.fn(), onFrames };
     mount(<TileMap {...props} current={0} preload={4} />);
     loadAll('img.radar');
     expect(onFrames.mock.calls.at(-1)?.[0]).toEqual([true, true, true, true]);
-    mount(<TileMap {...props} current={0} preload={0} />); // frame 2 is out of range and unmounts
-    expect(onFrames.mock.calls.at(-1)?.[0]).toEqual([true, true, false, true]);
+    mount(<TileMap {...props} current={0} preload={0} />); // Pause: frame 2 is outside the neighbours but stays
+    expect(onFrames.mock.calls.at(-1)?.[0]).toEqual([true, true, true, true]);
+    expect(box.querySelectorAll('.frame')).toHaveLength(4);
+  });
+
+  it('drops the kept frames when the tiles on screen change or after a retry', () => {
+    const onFrames = vi.fn<(r: boolean[]) => void>();
+    const props = { onView: vi.fn(), frames, onCounts: vi.fn(), onFrames };
+    mount(<TileMap {...props} view={raleigh} nonce={0} current={0} preload={4} />);
+    loadAll('img.radar');
+    mount(<TileMap {...props} view={raleigh} nonce={0} current={0} preload={0} />);
+    expect(box.querySelectorAll('.frame')).toHaveLength(4);
+    mount(<TileMap {...props} view={zoomBy(raleigh, 1)} nonce={0} current={0} preload={0} />);
+    expect(box.querySelectorAll('.frame')).toHaveLength(3); // current, next, previous only
+    mount(<TileMap {...props} view={zoomBy(raleigh, 1)} nonce={0} current={0} preload={4} />);
+    mount(<TileMap {...props} view={zoomBy(raleigh, 1)} nonce={1} current={0} preload={0} />);
+    expect(box.querySelectorAll('.frame')).toHaveLength(3);
+  });
+
+  it('reports which frame stands in for the one that is still loading', () => {
+    const onUnder = vi.fn<(i: number | null) => void>();
+    const props = { view: raleigh, onView: vi.fn(), frames, nonce: 0, onCounts: vi.fn(), onUnder };
+    mount(<TileMap {...props} current={0} preload={1} />);
+    loadAll('.frame:not(.hide) img.radar');
+    mount(<TileMap {...props} current={1} preload={1} />);
+    expect(onUnder.mock.calls.at(-1)?.[0]).toBe(0);
+    loadAll('.frame:not(.hide) img.radar');
+    expect(onUnder.mock.calls.at(-1)?.[0]).toBeNull();
   });
 
   it('falls back to the frame by its time when the frame list shifts', () => {
@@ -135,7 +161,7 @@ describe('TileMap', () => {
     expect(old.every((t) => !t.classList.contains('wait'))).toBe(true);
 
     mount(<TileMap {...props} current={2} preload={0} />);
-    expect(box.querySelectorAll('.frame')).toHaveLength(3);
+    expect(box.querySelectorAll('.frame')).toHaveLength(4); // the frames Play mounted stay mounted (see the Pause test)
     expect(box.querySelectorAll('.frame:not(.hide)')).toHaveLength(1);
   });
 

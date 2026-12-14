@@ -205,7 +205,7 @@ describe('Alerts', () => {
       expect(box.textContent).toContain('Weather data: Open-Meteo, NWS backup.');
     });
 
-    it('turns alerts off from Alert settings and switches a city, while alerts are off the cities card is dim with a note and Alert settings cannot open', () => {
+    it('turns alerts off from Alert settings and switches a city, while alerts are off the cities card stays active with a note and Alert settings cannot open', () => {
       data.cityStore.add({ name: 'Raleigh', state: 'NC', lat: 35.55, lon: -78.55 });
       const enable = vi.fn(async () => {});
       mockToggle({ on: false, enable });
@@ -215,7 +215,11 @@ describe('Alerts', () => {
       expect(settingsHead.disabled).toBe(true);
       expect(settingsHead.textContent).toContain('Off');
       openSection('Alerts by city');
-      expect(box.textContent).toContain('These apply once alerts are on.');
+      expect(box.textContent).toContain('Saved now.');
+      const cityHead = [...box.querySelectorAll('button.collhead')][1] as HTMLButtonElement;
+      expect(cityHead.textContent).toContain('1 of 1 on · alerts off');
+      expect(cityHead.disabled).toBe(false);
+      expect(cityHead.closest('section')?.classList.contains('dim')).toBe(false);
       const citySwitch = box.querySelector('button[role="switch"][aria-label="Alerts for Raleigh, NC"]') as HTMLButtonElement;
       expect(citySwitch.getAttribute('aria-checked')).toBe('true');
       act(() => {

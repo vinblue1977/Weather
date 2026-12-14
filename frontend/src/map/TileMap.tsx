@@ -41,10 +41,12 @@ interface Props {
   preload?: number;
   /** Told, per frame, whether all its tiles on screen have settled (drawn or failed). */
   onFrames?: (ready: boolean[]) => void;
+  /** Told which frame's tiles stand in for the current one while it loads (null: none), so the screen can label the right time. */
+  onUnder?: (index: number | null) => void;
 }
 
 /** A small slippy map: dark base tiles with radar frames on top. Drag to pan; pinch or the buttons zoom. No map library. */
-export function TileMap({ view, onView, frames, current, marker, nonce, onCounts, temps, wind, alerts = false, alertsStamp = 0, onAlertsFailed, preload = 0, onFrames }: Props) {
+export function TileMap({ view, onView, frames, current, marker, nonce, onCounts, temps, wind, alerts = false, alertsStamp = 0, onAlertsFailed, preload = 0, onFrames, onUnder }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Size>({ w: 360, h: 420 });
   // Fingers (or the mouse button) currently down, by pointer id, in box px. One drags; two pinch.
@@ -106,6 +108,13 @@ export function TileMap({ view, onView, frames, current, marker, nonce, onCounts
   const lf = lastFull.current && lastFull.current.nonce === nonce ? lastFull.current.key : null;
   const lfIndex = lf === null ? -1 : frames.findIndex((t) => keyOf(t) === lf);
   const under = preload > 0 && lfIndex >= 0 && lfIndex !== current && !frameReady[current] ? lfIndex : null;
+  useEffect(() => onUnder?.(under), [under]);
+  // Frames the preload has mounted stay mounted after Pause, so the next Play does not fetch them again. The set is only ever
+  // what the preload already mounted (never more than its batches allow), and is dropped when the tiles on screen change
+  // (pan or zoom) or after a retry, since those frames' tiles would load again anyway.
+  const warm = useRef<{ sig: string; keys: Set<string> }>({ sig: '', keys: new Set() });
+  const sig = `${nonce}|${tiles.map((t) => `${t.z}/${t.x}/${t.y}`).join(',')}`;
+  if (warm.current.sig !== sig) warm.current = { sig, keys: new Set() };
   // Warnings tiles: which urls failed (a later success clears it). Any failed tile on screen means warnings may be missing.
   const [alertErr, setAlertErr] = useState<{ nonce: number; map: Record<string, boolean> }>({ nonce, map: {} });
   const alertUrls = alerts ? tiles.map((t) => alertsUrl(t.z, t.x, t.y, alertsStamp)) : [];
@@ -179,7 +188,8 @@ export function TileMap({ view, onView, frames, current, marker, nonce, onCounts
           // The visible frame plus its neighbours stay mounted (the others are hidden), and playback mounts more
           // (`preload`, a few at a time), so playing and scrubbing show already-loaded tiles instead of blanks.
           const ahead = (i - current + frames.length) % frames.length < preload;
-          const near = ahead || i === under || i === current || i === (current + 1) % frames.length || i === (current - 1 + frames.length) % frames.length;
+          if (ahead) warm.current.keys.add(keyOf(time));
+          const near = ahead || warm.current.keys.has(keyOf(time)) || i === under || i === current || i === (current + 1) % frames.length || i === (current - 1 + frames.length) % frames.length;
           if (!near) return null;
           return (
             <div class={i === current || i === under ? 'frame' : 'frame hide'} key={`f${time ?? 'latest'}-${nonce}`} aria-hidden={i === current ? undefined : true}>

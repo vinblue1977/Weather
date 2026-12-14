@@ -196,14 +196,14 @@ export function Alerts() {
       {canDeleteData() ? <DataCard t={t} online={online} deleting={deleting} /> : null}
 
       {cities.length > 0 ? (
-        <Collapsible title="Alerts by city" summary={t.on ? `${cities.filter((c) => c.alerts).length} of ${cities.length} on` : 'Apply once alerts are on'} dimmed={!t.on}>
+        <Collapsible title="Alerts by city" summary={`${cities.filter((c) => c.alerts).length} of ${cities.length} on${t.on ? '' : ' · alerts off'}`}>
           {cities.map((c) => (
             <div class="set">
               <div>{cityLabel(c)}</div>
               <Switch on={c.alerts} label={`Alerts for ${cityLabel(c)}`} disabled={deleting} onChange={(next) => cityStore.setAlerts(c.id, next)} />
             </div>
           ))}
-          {!t.on ? <p class="note">These apply once alerts are on.</p> : null}
+          {!t.on ? <p class="note">Saved now. You will get alerts for these cities once you turn alerts on.</p> : null}
         </Collapsible>
       ) : null}
       <p class="hint">Weather data: Open-Meteo, NWS backup. Alerts: National Weather Service.</p>

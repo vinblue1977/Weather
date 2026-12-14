@@ -1,3 +1,5 @@
+import { useEffect } from 'preact/hooks';
+
 import { TabBar } from './components/TabBar';
 import { useHash } from './hooks';
 import { activeTab, screenFor } from './routes';
@@ -10,6 +12,9 @@ import { Today } from './screens/Today';
 export function App() {
   const hash = useHash();
   const screen = screenFor(hash);
+  // A new screen opens at the top, not where the last one was scrolled to.
+  const path = hash.split('?')[0];
+  useEffect(() => window.scrollTo(0, 0), [path]);
   return (
     <>
       <main class="screen">

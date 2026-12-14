@@ -7,6 +7,14 @@ import { useCities } from '../hooks';
 import { usePlaceSearch } from '../placeSearch';
 import type { Place } from '../weather/types';
 
+/** "Add Urbana, Champaign County, Illinois": the place, county and state, so no two results share a name. */
+const baseLabel = (p: Place) => `Add ${[p.name, p.county, p.stateName || p.state].filter(Boolean).join(', ')}`;
+function addLabel(p: Place, all: readonly Place[], i: number): string {
+  const base = baseLabel(p);
+  // Two ZIP codes of one city have no county: tell them apart by position on the map.
+  return all.some((q, j) => j !== i && baseLabel(q) === base) ? `${base} (${p.lat.toFixed(2)}, ${p.lon.toFixed(2)})` : base;
+}
+
 export function AddCity() {
   const { cities } = useCities();
   const [text, setText] = useState('');
@@ -47,7 +55,8 @@ export function AddCity() {
       ) : null}
       {status === 'done' && results.length === 0 ? <p class="hint">No US matches. Try a nearby city or a 5-digit ZIP.</p> : null}
       {results.length > 0 ? <h2 class="sh">Results</h2> : null}
-      {results.map((p) => {
+      {results.map((p, i) => {
+        const label = addLabel(p, results, i);
         const saved = cityStore.has(p.lat, p.lon);
         return (
           <div class="row res">
@@ -56,7 +65,7 @@ export function AddCity() {
               <span class="nm">{p.name}, {p.stateName || p.state}</span>
               <span class="ds">{p.county ? `${p.county} · ` : ''}{saved ? 'Saved' : 'US'}</span>
             </span>
-            {saved ? <span class="ok" aria-label="Saved">✓</span> : <button type="button" class="plus" aria-label={`Add ${p.name}`} onClick={() => add(p)}>+</button>}
+            {saved ? <span class="ok" aria-label="Saved">✓</span> : <button type="button" class="plus" aria-label={label} onClick={() => add(p)}>+</button>}
           </div>
         );
       })}

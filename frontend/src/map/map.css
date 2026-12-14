@@ -25,7 +25,8 @@
 .seg-tabs.scroll button { white-space: nowrap; flex: none; }
 .scrub .scrubtop { display: flex; justify-content: space-between; align-items: center; font-size: 1rem; }
 .scrub b { font-weight: 500; }
-.playbtn { color: var(--blue); font-size: 1rem; padding: 10px 6px; }
+.playbtn { color: var(--blue); font-size: 1rem; padding: 10px 6px; min-height: 44px; }
+.scrub b.stale { opacity: .55; }
 .scrub input[type='range'] { width: 100%; margin-top: 10px; accent-color: var(--rain); }
 .scrub .tl { display: flex; justify-content: space-between; font-size: 0.875rem; color: var(--mute); margin-top: 4px; }
 .leg { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; font-size: 0.875rem; color: var(--ink-2); }
