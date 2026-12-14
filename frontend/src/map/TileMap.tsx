@@ -26,8 +26,8 @@ interface Props {
   /** Frames to draw: an ISO time per frame (null = the latest). The one at `current` is visible. */
   frames: (string | null)[];
   current: number;
-  /** The saved city to mark. */
-  marker?: { lat: number; lon: number; label: string };
+  /** The saved cities to mark. */
+  markers?: { id: string; lat: number; lon: number; label: string }[];
   /** Bump to reload radar tiles after an error. */
   nonce: number;
   onCounts: (c: TileCounts) => void;
@@ -49,7 +49,7 @@ interface Props {
 }
 
 /** A small slippy map: dark base tiles with radar frames on top. Drag to pan; pinch or the buttons zoom. No map library. */
-export function TileMap({ view, onView, frames, current, marker, nonce, onCounts, temps, wind, alerts = false, alertsStamp = 0, onAlertsFailed, preload = 0, onFrames, onUnder }: Props) {
+export function TileMap({ view, onView, frames, current, markers = [], nonce, onCounts, temps, wind, alerts = false, alertsStamp = 0, onAlertsFailed, preload = 0, onFrames, onUnder }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Size>({ w: 360, h: 420 });
   // Fingers (or the mouse button) currently down, by pointer id, in box px. One drags; two pinch.
@@ -185,7 +185,6 @@ export function TileMap({ view, onView, frames, current, marker, nonce, onCounts
     else if (e.key === '-') onView(zoomBy(view, -1));
   };
 
-  const pin = marker ? toPixel(view, size, marker.lat, marker.lon) : null;
 
   return (
     <div class="tmap" ref={box} role="application" aria-label="Radar map" tabIndex={0} onKeyDown={onKey} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel} onLostPointerCapture={onCancel}>
@@ -217,12 +216,15 @@ export function TileMap({ view, onView, frames, current, marker, nonce, onCounts
             })
           : null}
         {wind && !stretch ? <WindLayer grid={wind} view={view} size={size} /> : null}
-        {marker && pin ? (
-          <div class="pin" style={{ left: `${pin.x}px`, top: `${pin.y}px`, transform: stretch ? `scale(${1 / stretch.scale}) translate(-6px, -6px)` : '' }}>
-            <i />
-            <span>{marker.label}</span>
-          </div>
-        ) : null}
+        {markers.map((m) => {
+          const pin = toPixel(view, size, m.lat, m.lon);
+          return (
+            <div class="pin" key={m.id} style={{ left: `${pin.x}px`, top: `${pin.y}px`, transform: stretch ? `scale(${1 / stretch.scale}) translate(-6px, -6px)` : '' }}>
+              <i />
+              <span>{m.label}</span>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

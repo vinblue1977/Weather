@@ -4,7 +4,7 @@ import { cityLabel, type City } from '../cities';
 import { Header } from '../components/Header';
 import { cityStore } from '../data';
 import { useCities, useOnline } from '../hooks';
-import { zoomBy, type View } from '../map/geo';
+import { fitView, zoomBy, type View } from '../map/geo';
 import { ATTRIBUTION, frameLabel, frameOffsets, frameTime, inRadarCoverage, needsRefresh, radarStatus, REFRESH_MS, STATUS_TEXT } from '../map/radar';
 import { mostReady, nextDelay, preloadCount, PRELOAD_MAX_MS } from '../map/playback';
 import { loadTemps, TEMPS_REFRESH_MS, type TempGrid } from '../map/temperature';
@@ -18,8 +18,18 @@ const CITY_ZOOM = 6;
 /** How often an open map asks for wind again; the cache decides whether that costs a request. */
 const WIND_CHECK_MS = 5 * 60_000;
 
+/** The "All" tab: every saved city on one map. */
+const ALL = 'all';
+/** The map box is measured by TileMap; a phone-sized box is close enough to choose the zoom for "All". */
+const FIT_SIZE = { w: 340, h: 420 };
+const FIT_PAD = 70;
+
 function viewFor(c: City | null): View {
   return c ? { lat: c.lat, lon: c.lon, zoom: CITY_ZOOM } : US_CENTER;
+}
+
+function viewForAll(cities: readonly City[]): View {
+  return fitView(cities, FIT_SIZE, FIT_PAD, CITY_ZOOM);
 }
 
 /** Air temperatures for the rain/snow colours: 'pending' until the first answer, null when they could not be fetched. */
@@ -70,7 +80,9 @@ function useWind(on: boolean, retry: number): WindGrid | null | 'pending' {
 export function MapScreen() {
   const { cities } = useCities();
   const [cityId, setCityId] = useState<string | null>(() => cityStore.selected()?.id ?? null);
-  const city = cities.find((c) => c.id === cityId) ?? cityStore.selected();
+  // "All" only exists while there are two or more cities; with fewer, fall back to the selected one.
+  const showingAll = cityId === ALL && cities.length > 1;
+  const city = showingAll ? null : (cities.find((c) => c.id === cityId) ?? cityStore.selected());
   const [view, setView] = useState<View>(() => viewFor(city));
   const [now, setNow] = useState(() => Date.now());
   const offsets = useMemo(frameOffsets, []);
@@ -147,6 +159,20 @@ export function MapScreen() {
     setCityId(c.id);
     setView(viewFor(c));
   };
+  const pickAll = () => {
+    setCityId(ALL);
+    setView(viewForAll(cities));
+  };
+  // While "All" is chosen, a city added or removed (on another tab or in another window) refits the map; with one city left it goes to that city.
+  const citiesKey = cities.map((c) => c.id).join('|');
+  useEffect(() => {
+    if (cityId !== ALL) return;
+    if (cities.length > 1) setView(viewForAll(cities));
+    else {
+      setCityId(cities[0]?.id ?? null);
+      setView(viewFor(cities[0] ?? null));
+    }
+  }, [cityId, citiesKey]);
   const covered = inRadarCoverage(view.lat, view.lon);
   const raw = radarStatus({ online, covered, ...counts });
   // The loading banner is for the first load only: later frame changes would flash it (and re-announce it).
@@ -161,9 +187,12 @@ export function MapScreen() {
 
   return (
     <>
-      <Header title="Radar" sub={city ? cityLabel(city) : 'United States'} />
+      <Header title="Radar" sub={showingAll ? 'All cities' : city ? cityLabel(city) : 'United States'} />
       {cities.length > 1 && (
         <div class="seg-tabs scroll" role="group" aria-label="City">
+          <button type="button" class={showingAll ? 'on' : ''} aria-pressed={showingAll} onClick={pickAll}>
+            All
+          </button>
           {cities.map((c) => (
             <button type="button" key={c.id} class={c.id === city?.id ? 'on' : ''} aria-pressed={c.id === city?.id} onClick={() => pick(c)}>
               {c.name}
@@ -177,7 +206,7 @@ export function MapScreen() {
           onView={setView}
           frames={frames}
           current={index}
-          marker={city ? { lat: city.lat, lon: city.lon, label: city.name } : undefined}
+          markers={(showingAll ? cities : city ? [city] : []).map((c) => ({ id: c.id, lat: c.lat, lon: c.lon, label: c.name }))}
           nonce={nonce}
           onCounts={setCounts}
           temps={temps}
@@ -256,7 +285,7 @@ export function MapScreen() {
           </p>
         ) : null}
       </div>
-      {!city && <p class="hint">Add a city to start the map there. <a href="#/cities/add">Add a city</a></p>}
+      {!city && !showingAll && <p class="hint">Add a city to start the map there. <a href="#/cities/add">Add a city</a></p>}
       <p class="hint">Radar shows how intense the precipitation is. Rain runs from blue to red, snow is white to violet and pink is a wintry mix, guessed from the air temperature, so check your forecast near freezing.</p>
       <p class="hint attr">{ATTRIBUTION}</p>
     </>

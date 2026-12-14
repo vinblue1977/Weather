@@ -222,6 +222,47 @@ describe('MapScreen', () => {
     expect(box.querySelector('#layers-panel')).toBeNull();
   });
 
+  it('offers an All tab that marks every saved city, and drops it when only one city is left', () => {
+    data.cityStore.add({ name: 'Raleigh', state: 'NC', lat: 35.7721, lon: -78.6386 });
+    data.cityStore.add({ name: 'Austin', state: 'TX', lat: 30.2672, lon: -97.7431 });
+    mount(<MapScreen />);
+    const tabs = () => [...box.querySelectorAll('[aria-label="City"] button')] as HTMLButtonElement[];
+    expect(tabs().map((b) => b.textContent)).toEqual(['All', 'Raleigh', 'Austin']);
+    expect(box.querySelectorAll('.pin')).toHaveLength(1);
+
+    act(() => {
+      tabs()[0]?.click();
+    });
+    expect(box.querySelector('.top small')?.textContent).toBe('All cities');
+    expect([...box.querySelectorAll('.pin')].map((p) => p.textContent)).toEqual(['Raleigh', 'Austin']);
+    expect(tabs()[0]?.getAttribute('aria-pressed')).toBe('true');
+    expect(tabs()[1]?.getAttribute('aria-pressed')).toBe('false');
+    // Raleigh and Austin are ~1,200 km apart: the view must be zoomed out from the single-city level 6.
+    expect(box.querySelector('img.tile')?.getAttribute('src')).not.toContain('/6/');
+    expect(box.textContent).not.toContain('Add a city to start the map there.');
+
+    // Picking a city again goes back to one pin.
+    act(() => {
+      tabs()[2]?.click();
+    });
+    expect(box.querySelector('.top small')?.textContent).toBe('Austin, TX');
+    expect(box.querySelectorAll('.pin')).toHaveLength(1);
+
+    // With one city left there is no tab row, and "All" is not shown.
+    act(() => {
+      tabs()[0]?.click();
+    });
+    act(() => {
+      const raleigh = data.cityStore.get().cities.find((c) => c.name === 'Raleigh');
+      if (raleigh) data.cityStore.remove(raleigh.id);
+    });
+    expect(box.querySelector('[aria-label="City"]')).toBeNull();
+    expect(box.querySelector('.top small')?.textContent).toBe('Austin, TX');
+    expect(box.querySelectorAll('.pin')).toHaveLength(1);
+    // The map is back on that city at the single-city zoom, not left on the zoomed-out All view.
+    expect(box.querySelector('img.tile')?.getAttribute('src')).toContain('/6/');
+  });
+
   it('switches saved cities, zooms, plays radar frames, and handles radar status transitions', () => {
     data.cityStore.add({ name: 'Raleigh', state: 'NC', lat: 35.7721, lon: -78.6386 });
     data.cityStore.add({ name: 'Austin', state: 'TX', lat: 30.2672, lon: -97.7431 });
