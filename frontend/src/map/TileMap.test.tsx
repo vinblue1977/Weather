@@ -58,6 +58,41 @@ describe('TileMap', () => {
     expect(pin?.textContent).toBe('Raleigh');
   });
 
+  it('mounts further frames when asked to preload, and reports which frames are ready', () => {
+    const onFrames = vi.fn<(r: boolean[]) => void>();
+    mount(<TileMap view={raleigh} onView={vi.fn()} frames={frames} current={0} nonce={0} onCounts={vi.fn()} preload={3} onFrames={onFrames} />);
+    // Frames 0, 1 and 2 by preload, plus 3 as the previous frame of 0.
+    expect(box.querySelectorAll('.frame')).toHaveLength(4);
+    expect(onFrames.mock.calls.at(-1)?.[0]).toEqual([false, false, false, false]);
+
+    act(() => {
+      box.querySelectorAll('.frame')[1]?.querySelectorAll('img.radar').forEach((img) => img.dispatchEvent(new Event('load')));
+    });
+    expect(onFrames.mock.calls.at(-1)?.[0]).toEqual([false, true, false, false]);
+  });
+
+  it('keeps showing the previous frame\'s tile where the new frame\'s tile is still loading', () => {
+    const props = { view: raleigh, onView: vi.fn(), frames, nonce: 0, onCounts: vi.fn() };
+    mount(<TileMap {...props} current={0} />);
+    act(() => {
+      box.querySelectorAll('.frame')[0]?.querySelectorAll('img.radar').forEach((img) => img.dispatchEvent(new Event('load')));
+    });
+    mount(<TileMap {...props} current={1} />);
+
+    const els = [...box.querySelectorAll('.frame')];
+    const old = els.find((f) => !f.classList.contains('hide') && f.getAttribute('aria-hidden') === 'true');
+    expect(old).toBeDefined(); // the old frame stays visible under the loading one
+    const oldTiles = [...(old?.querySelectorAll('img.radar') ?? [])];
+    expect(oldTiles.length).toBeGreaterThan(0);
+    expect(oldTiles.every((t) => !t.classList.contains('wait'))).toBe(true);
+
+    // When the new frame's tiles are drawn they cover the old ones.
+    act(() => {
+      box.querySelectorAll('.frame:not([aria-hidden])')[0]?.querySelectorAll('img.radar').forEach((img) => img.dispatchEvent(new Event('load')));
+    });
+    expect(box.querySelectorAll('.frame:not(.hide)')).toHaveLength(1);
+  });
+
   it('omits the pin when marker is absent and tracks radar tile load/error counts across retries', () => {
     const onCounts = vi.fn<(c: TileCounts) => void>();
     mount(<TileMap view={raleigh} onView={vi.fn()} frames={frames} current={3} nonce={0} onCounts={onCounts} />);

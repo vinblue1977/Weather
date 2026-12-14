@@ -37,10 +37,14 @@ interface Props {
   alertsStamp?: number;
   /** Told when some warnings tiles could not be loaded, so the screen can say the map may be missing warnings. */
   onAlertsFailed?: (failed: boolean) => void;
+  /** How many frames to mount, counting from the current one onward (default: just the current and its neighbours). Playback raises it to preload. */
+  preload?: number;
+  /** Told, per frame, whether all its tiles on screen have settled (drawn or failed). */
+  onFrames?: (ready: boolean[]) => void;
 }
 
 /** A small slippy map: dark base tiles with radar frames on top. Drag to pan; pinch or the buttons zoom. No map library. */
-export function TileMap({ view, onView, frames, current, marker, nonce, onCounts, temps, wind, alerts = false, alertsStamp = 0, onAlertsFailed }: Props) {
+export function TileMap({ view, onView, frames, current, marker, nonce, onCounts, temps, wind, alerts = false, alertsStamp = 0, onAlertsFailed, preload = 0, onFrames }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Size>({ w: 360, h: 420 });
   // Fingers (or the mouse button) currently down, by pointer id, in box px. One drags; two pinch.
@@ -73,6 +77,21 @@ export function TileMap({ view, onView, frames, current, marker, nonce, onCounts
   const total = urls.length;
 
   useEffect(() => onCounts({ loaded, failed, total }), [loaded, failed, total]);
+
+  // Tiles that are drawn (or failed), per url: the basis for "is this frame ready". Tagged with nonce like `stored`.
+  const [drawn, setDrawn] = useState<{ nonce: number; map: Record<string, true> }>({ nonce, map: {} });
+  const settle = (url: string) => setDrawn((r) => ({ nonce, map: { ...(r.nonce === nonce ? r.map : {}), [url]: true } }));
+  const settled = drawn.nonce === nonce ? drawn.map : {};
+  const frameReady = frames.map((time) => tiles.every((t) => settled[radarUrl(time, t.z, t.x, t.y)]));
+  const readyKey = frameReady.map((r) => (r ? 1 : 0)).join('');
+  useEffect(() => onFrames?.(frameReady), [readyKey]);
+  // The last frame that was fully drawn. While the current frame is still loading, its missing tiles show this frame's
+  // tiles instead of a hole.
+  const lastFull = useRef<number | null>(null);
+  useEffect(() => {
+    if (frameReady[current]) lastFull.current = current;
+  }, [readyKey, current]);
+  const under = lastFull.current !== null && lastFull.current !== current && lastFull.current < frames.length && !frameReady[current] ? lastFull.current : null;
 
   // Warnings tiles: which urls failed (a later success clears it). Any failed tile on screen means warnings may be missing.
   const [alertErr, setAlertErr] = useState<{ nonce: number; map: Record<string, boolean> }>({ nonce, map: {} });
@@ -144,16 +163,17 @@ export function TileMap({ view, onView, frames, current, marker, nonce, onCounts
           <img key={`b${t.z}/${t.x}/${t.y}`} class="tile" alt="" draggable={false} src={baseUrl(t.z, t.x, t.y, CARTO_KEY)} style={{ left: `${t.left}px`, top: `${t.top}px` }} />
         ))}
         {frames.map((time, i) => {
-          // The visible frame plus its neighbours stay mounted (the others are hidden), so playing and scrubbing show
-          // already-loaded tiles instead of blanks, while the radar server sees at most three frames at once.
-          const near = i === current || i === (current + 1) % frames.length || i === (current - 1 + frames.length) % frames.length;
+          // The visible frame plus its neighbours stay mounted (the others are hidden), and playback mounts more
+          // (`preload`, a few at a time), so playing and scrubbing show already-loaded tiles instead of blanks.
+          const ahead = (i - current + frames.length) % frames.length < preload;
+          const near = ahead || i === under || i === current || i === (current + 1) % frames.length || i === (current - 1 + frames.length) % frames.length;
           if (!near) return null;
           return (
-            <div class={i === current ? 'frame' : 'frame hide'} key={`f${time ?? 'latest'}-${nonce}`} aria-hidden={i === current ? undefined : true}>
+            <div class={i === current || i === under ? 'frame' : 'frame hide'} key={`f${time ?? 'latest'}-${nonce}`} aria-hidden={i === current ? undefined : true}>
               {tiles.map((t) => {
                 const url = radarUrl(time, t.z, t.x, t.y);
                 return (
-                  <RadarTile key={url} url={url} z={t.z} x={t.x} y={t.y} temps={temps} left={t.left} top={t.top} onOk={() => record(url, 'ok')} onErr={() => record(url, 'err')} />
+                  <RadarTile key={url} url={url} z={t.z} x={t.x} y={t.y} temps={temps} left={t.left} top={t.top} covered={i === under && Boolean(settled[radarUrl(currentTime, t.z, t.x, t.y)])} onOk={() => record(url, 'ok')} onErr={() => { record(url, 'err'); settle(url); }} onReady={() => settle(url)} />
                 );
               })}
             </div>

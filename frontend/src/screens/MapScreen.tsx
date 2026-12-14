@@ -6,6 +6,7 @@ import { cityStore } from '../data';
 import { useCities, useOnline } from '../hooks';
 import { zoomBy, type View } from '../map/geo';
 import { ATTRIBUTION, frameLabel, frameOffsets, frameTime, inRadarCoverage, needsRefresh, radarStatus, REFRESH_MS, STATUS_TEXT } from '../map/radar';
+import { mostReady, nextDelay, preloadCount, PRELOAD_MAX_MS } from '../map/playback';
 import { loadTemps, TEMPS_REFRESH_MS, type TempGrid } from '../map/temperature';
 import { LayersMenu } from '../map/LayersMenu';
 import { TileMap, type TileCounts } from '../map/TileMap';
@@ -14,7 +15,6 @@ import '../map/map.css';
 
 const US_CENTER: View = { lat: 39.5, lon: -98.35, zoom: 4 };
 const CITY_ZOOM = 6;
-const PLAY_MS = 700;
 /** How often an open map asks for wind again; the cache decides whether that costs a request. */
 const WIND_CHECK_MS = 5 * 60_000;
 
@@ -105,11 +105,35 @@ export function MapScreen() {
     };
   }, []);
 
+  // Play: preload the frames (a few at a time), then step to the next frame only once its tiles are ready.
+  const [ready, setReady] = useState<boolean[]>([]);
+  const [started, setStarted] = useState(false);
+  const enough = mostReady(ready);
   useEffect(() => {
-    if (!playing) return;
-    const id = setInterval(() => setIndex((i) => (i + 1) % offsets.length), PLAY_MS);
-    return () => clearInterval(id);
-  }, [playing, offsets.length]);
+    if (!playing) {
+      setStarted(false);
+      return;
+    }
+    if (started) return;
+    if (enough) {
+      setStarted(true);
+      return;
+    }
+    const id = setTimeout(() => setStarted(true), PRELOAD_MAX_MS); // go with what has loaded
+    return () => clearTimeout(id);
+  }, [playing, started, enough]);
+  const loadingFrames = playing && !started;
+  const next = (index + 1) % offsets.length;
+  const nextReady = ready[next] === true;
+  const shownAt = useRef(Date.now());
+  useEffect(() => {
+    shownAt.current = Date.now();
+  }, [index, started]);
+  useEffect(() => {
+    if (!playing || !started) return;
+    const id = setTimeout(() => setIndex(next), nextDelay(Date.now() - shownAt.current, nextReady));
+    return () => clearTimeout(id);
+  }, [playing, started, index, next, nextReady]);
 
   // Back online after an offline spell (not on mount): try the radar again.
   const wasOnline = useRef(online);
@@ -158,6 +182,8 @@ export function MapScreen() {
           alerts={showAlerts}
           alertsStamp={Math.floor(now / REFRESH_MS)}
           onAlertsFailed={setAlertsFailed}
+          preload={playing ? preloadCount(ready, index) : 0}
+          onFrames={setReady}
         />
         <div class="zoom">
           <button type="button" aria-label="Zoom in" onClick={() => setView((v) => zoomBy(v, 1))}>+</button>
@@ -176,7 +202,7 @@ export function MapScreen() {
       <div class="card scrub">
         <div class="scrubtop">
           <b>{frameLabel(now, offset)}</b>
-          <button type="button" class="playbtn" onClick={() => setPlaying((p) => !p)}>{playing ? 'Pause' : 'Play'}</button>
+          <button type="button" class="playbtn" onClick={() => setPlaying((p) => !p)}>{loadingFrames ? 'Loading frames…' : playing ? 'Pause' : 'Play'}</button>
         </div>
         <input
           type="range"
