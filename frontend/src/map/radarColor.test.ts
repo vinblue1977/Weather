@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { alphaFor, BLUE, colorFor, GREEN, MIX, ORANGE, RAIN, recolor, RED, SNOW, TEAL, YELLOW } from './radarColor';
-import { CELLS } from './temperature';
+import { alphaFor, BLUE, colorAt, colorFor, GREEN, MIX, ORANGE, RAIN, recolor, RED, SNOW, TEAL, YELLOW } from './radarColor';
+import { CELLS, encodeWarmth } from './temperature';
 
 /** An opaque pixel of the given hue (degrees), fully saturated, like NOAA's ramp. */
 function hue(h: number): number[] {
@@ -19,6 +19,20 @@ function run(rgba: number[], phases: Uint8Array | null = null, width = 256): num
 }
 /** The colour part of a pixel is within `tol` of `want` on every channel. */
 const near = (got: number[], want: readonly number[], tol = 3) => want.forEach((v, i) => expect(Math.abs((got[i] ?? 0) - v)).toBeLessThanOrEqual(tol));
+
+describe('colorAt', () => {
+  it('fades between rain, mix and snow instead of switching, so no colour jumps across a degree of wet-bulb', () => {
+    let last = colorAt(0, encodeWarmth(30));
+    for (let f = 30.5; f <= 40; f += 0.5) {
+      const c = colorAt(0, encodeWarmth(f));
+      c.forEach((v, k) => expect(Math.abs(v - (last[k] ?? 0))).toBeLessThan(70));
+      last = c;
+    }
+    expect(colorAt(0, encodeWarmth(20))).toEqual([...colorFor(0, 2)]);
+    expect(colorAt(0, encodeWarmth(60))).toEqual([...colorFor(0, 0)]);
+    expect(colorAt(0, encodeWarmth(35))[0]).toBeCloseTo(colorFor(0, 1)[0], -1);
+  });
+});
 
 describe('recolor', () => {
   it('draws rain on the classic ramp, one colour per step of NOAA’s ramp', () => {
@@ -40,7 +54,7 @@ describe('recolor', () => {
   });
 
   it('makes light echoes see-through and strong ones solid, never more opaque than the tile was', () => {
-    expect(alphaFor(0)).toBeCloseTo(0.5);
+    expect(alphaFor(0)).toBeCloseTo(0.6);
     expect(alphaFor(1)).toBeGreaterThan(alphaFor(0));
     expect(alphaFor(3)).toBe(1);
     expect(alphaFor(5)).toBe(1);
@@ -66,7 +80,8 @@ describe('recolor', () => {
     near(out.slice(4), RED, 0);
   });
 
-  const all = (phase: number) => new Uint8Array(CELLS * CELLS).fill(phase);
+  // Wet-bulb of 20°F is all snow, 35°F all mix (a narrow band), 60°F all rain.
+  const all = (phase: number) => new Uint8Array(CELLS * CELLS).fill(encodeWarmth([60, 35, 20][phase] ?? 60));
 
   it('draws snow in white-to-violet shades that climb with intensity', () => {
     const shades = [0, 1, 1, 2, 3, 4];
@@ -87,10 +102,10 @@ describe('recolor', () => {
     expect(run([10, 120, 200, 0], all(2), 1)).toEqual([10, 120, 200, 0]);
   });
 
-  it('picks the phase by where the pixel is on the tile', () => {
-    const phases = new Uint8Array(CELLS * CELLS); // rain everywhere ...
-    for (let cy = 0; cy < CELLS; cy++) for (let cx = CELLS / 2; cx < CELLS; cx++) phases[cy * CELLS + cx] = 2; // ... but snow on the right half
-    const out = run([...hue(225), ...hue(225)], phases, 2);
+  it('picks the type by where the pixel is on the tile', () => {
+    const warmth = new Uint8Array(CELLS * CELLS).fill(encodeWarmth(60)); // rain everywhere ...
+    for (let cy = 0; cy < CELLS; cy++) for (let cx = CELLS / 2; cx < CELLS; cx++) warmth[cy * CELLS + cx] = encodeWarmth(20); // ... but snow on the right half
+    const out = run([...hue(225), ...hue(225)], warmth, 2);
     near(out.slice(0, 4), BLUE, 0);
     near(out.slice(4, 8), SNOW[0] ?? [], 0);
   });

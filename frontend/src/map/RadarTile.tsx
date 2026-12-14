@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { recolor } from './radarColor';
-import { tilePhases, type TempGrid } from './temperature';
+import { tileWarmth, type TempGrid } from './temperature';
 
 interface Props {
   url: string;
@@ -54,13 +54,13 @@ function snapshot(img: HTMLImageElement): Snapshot | null {
 }
 
 /** The snapshot recoloured as a PNG blob (null if that fails). */
-function recolored(snap: Snapshot, phases: Uint8Array | null): Promise<Blob | null> {
+function recolored(snap: Snapshot, warmth: Uint8Array | null): Promise<Blob | null> {
   return new Promise((resolve) => {
     try {
       const ctx = context(snap.width, snap.height);
       if (!ctx) return resolve(null);
       const px = new Uint8ClampedArray(snap.data);
-      recolor(px, snap.width || 256, phases);
+      recolor(px, snap.width || 256, warmth);
       const out = ctx.getImageData(0, 0, snap.width, snap.height);
       out.data.set(px);
       ctx.putImageData(out, 0, 0);
@@ -104,7 +104,7 @@ export function RadarTile({ url, z, x, y, temps = null, left, top, onOk, onErr, 
     if (!s || used.current === t) return;
     used.current = t;
     const mine = ++run.current;
-    void recolored(s, t ? tilePhases(t, z, x, y) : null).then((blob) => {
+    void recolored(s, t ? tileWarmth(t, z, x, y) : null).then((blob) => {
       if (!alive.current || mine !== run.current) return;
       if (!blob) {
         setReady(true); // keep what is shown
