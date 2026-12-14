@@ -19,10 +19,11 @@ TIMEOUT = 6
 MAX_ATTEMPTS = 3
 BACKOFF_BASE = 0.5  # seconds before the 2nd attempt; doubles each time, then jittered to 50-100 %
 BACKOFF_MAX = 4.0
-RETRY_AFTER_CAP = 5.0  # a longer Retry-After than this is not waited out: the next minute's run tries again
-POINT_BUDGET = (
-    15.0  # seconds for all attempts and waits of one point; poller.FETCH_BUDGET (20) and the 45 s Lambda timeout are larger
-)
+RETRY_AFTER_CAP = 5.0  # a longer Retry-After fails the point at once: the next minute's run tries again
+# Seconds for all attempts and waits of one point. Points queued behind the 8 workers can still be cut off by
+# poller.FETCH_BUDGET (20 s) as before; the Lambda timeout is 45 s.
+POINT_BUDGET = 15.0
+MIN_REQUEST_TIME = 1.0  # no request is started with less than this left of the budget
 
 
 class NwsError(Exception):
@@ -45,16 +46,21 @@ def _features(data: Any) -> list[dict[str, Any]]:
     return [f for f in features if isinstance(f, dict)]  # one malformed entry must not hide the others
 
 
-def _delay(attempt: int, error: Exception) -> float:
-    """Seconds to wait before the next attempt: exponential backoff with jitter, or a (capped) Retry-After if longer."""
-    backoff = min(BACKOFF_MAX, BACKOFF_BASE * 2**attempt)
-    delay = backoff * (0.5 + random.random() / 2)  # noqa: S311 - jitter, not security
+def _retry_after(error: Exception) -> float | None:
+    """The server's Retry-After in seconds, if it sent a readable one (an HTTP-date or junk counts as none)."""
     if isinstance(error, urllib.error.HTTPError) and error.headers is not None:
         try:
-            delay = max(delay, min(float(error.headers.get("Retry-After", 0)), RETRY_AFTER_CAP))
+            return max(0.0, float(error.headers.get("Retry-After", "")))
         except TypeError, ValueError:
-            pass  # an HTTP-date or junk: keep the backoff
-    return delay
+            return None
+    return None
+
+
+def _delay(attempt: int, error: Exception) -> float:
+    """Seconds to wait before the next attempt: exponential backoff with jitter, or Retry-After if longer."""
+    backoff = min(BACKOFF_MAX, BACKOFF_BASE * 2**attempt)
+    delay = backoff * (0.5 + random.random() / 2)  # noqa: S311 - jitter, not security
+    return max(delay, _retry_after(error) or 0.0)
 
 
 def fetch_point(point: str) -> list[dict[str, Any]]:
@@ -70,13 +76,17 @@ def fetch_point(point: str) -> list[dict[str, Any]]:
     attempts = 0
     for attempt in range(MAX_ATTEMPTS):
         if attempt:
-            wait = _delay(attempt - 1, last or NwsError())
-            if time.monotonic() - start + wait >= POINT_BUDGET:
+            error = last or NwsError()
+            if (_retry_after(error) or 0.0) > RETRY_AFTER_CAP:
+                break  # NWS asked for a longer pause than we take: do not hammer it
+            wait = _delay(attempt - 1, error)
+            if time.monotonic() - start + wait + MIN_REQUEST_TIME > POINT_BUDGET:
                 break  # no time for another wait and request
             time.sleep(wait)
         attempts += 1
+        remaining = POINT_BUDGET - (time.monotonic() - start)
         try:
-            features = _features(json.loads(_get(url, min(TIMEOUT, POINT_BUDGET - (time.monotonic() - start)))))
+            features = _features(json.loads(_get(url, max(MIN_REQUEST_TIME, min(TIMEOUT, remaining)))))
         except urllib.error.HTTPError as exc:
             if exc.code in (400, 404):
                 features = []

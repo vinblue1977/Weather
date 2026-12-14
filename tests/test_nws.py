@@ -32,9 +32,6 @@ def http_error(code: int, headers: dict[str, str] | None = None) -> urllib.error
     return urllib.error.HTTPError("https://api.weather.gov", code, "x", headers or {}, None)  # pyright: ignore[reportArgumentType]
 
 
-web_clock: list[list[float]] = []
-
-
 @pytest.fixture
 def web(monkeypatch: pytest.MonkeyPatch):
     """Script the responses of urlopen; records the requests and the sleeps."""
@@ -58,7 +55,6 @@ def web(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(nws, "time", types.SimpleNamespace(monotonic=lambda: clock[0], sleep=sleep))
     monkeypatch.setattr(nws.random, "random", lambda: 1.0)  # no jitter reduction: delays are the full backoff
-    web_clock.append(clock)
     return script, seen, sleeps
 
 
@@ -87,11 +83,19 @@ def test_jitter_stays_between_half_and_full_backoff(web, monkeypatch):
     assert sleeps == [0.25]
 
 
-def test_retry_after_is_honoured_but_capped(web):
-    script, _, sleeps = web
-    script += [http_error(429, {"Retry-After": "3"}), http_error(503, {"Retry-After": "120"}), FIXTURE]
+def test_retry_after_under_the_cap_is_honoured(web):
+    script, seen, sleeps = web
+    script += [http_error(429, {"Retry-After": "3"}), FIXTURE]
     nws.fetch_point("1,2")
-    assert sleeps == [3.0, nws.RETRY_AFTER_CAP]
+    assert sleeps == [3.0] and len(seen) == 2
+
+
+def test_retry_after_over_the_cap_fails_the_point_without_more_requests(web):
+    script, seen, sleeps = web
+    script += [http_error(503, {"Retry-After": "120"}), FIXTURE]
+    with pytest.raises(nws.NwsError):
+        nws.fetch_point("1,2")
+    assert len(seen) == 1 and sleeps == []
 
 
 def test_an_unreadable_retry_after_falls_back_to_backoff(web):
@@ -103,7 +107,7 @@ def test_an_unreadable_retry_after_falls_back_to_backoff(web):
 
 def test_the_total_time_of_one_point_is_budgeted(web, monkeypatch):
     script, seen, sleeps = web
-    monkeypatch.setattr(nws, "POINT_BUDGET", 1.2)  # backoff 0.5 fits; the next wait (1.0) would not
+    monkeypatch.setattr(nws, "POINT_BUDGET", 2.0)  # backoff 0.5 fits; the next wait (1.0) plus a request would not
     script += [http_error(503)] * 3
     with pytest.raises(nws.NwsError):
         nws.fetch_point("1,2")
@@ -113,11 +117,19 @@ def test_the_total_time_of_one_point_is_budgeted(web, monkeypatch):
 
 def test_worst_case_stays_well_under_the_lambda_timeout(web):
     script, seen, sleeps = web
-    script += [http_error(429, {"Retry-After": "999"})] * 3
+    script += [http_error(429, {"Retry-After": str(nws.RETRY_AFTER_CAP)})] * 3
     with pytest.raises(nws.NwsError):
         nws.fetch_point("1,2")
     # waits plus the request timeouts of every attempt
     assert len(seen) == nws.MAX_ATTEMPTS and sum(sleeps) + nws.MAX_ATTEMPTS * nws.TIMEOUT < 45
+
+
+def test_a_request_never_starts_with_a_non_positive_timeout(web, monkeypatch):
+    script, seen, _ = web
+    monkeypatch.setattr(nws, "POINT_BUDGET", 6.0)
+    script += [http_error(429, {"Retry-After": "5"}), FIXTURE]  # the 5 s wait leaves 1 s of the 6: still positive
+    nws.fetch_point("1,2")
+    assert all(timeout > 0 for _, timeout in seen)
 
 
 def test_a_retried_point_logs_one_warning_without_the_point(web, caplog):

@@ -2,6 +2,8 @@
 
 import logging
 import threading
+import types
+import urllib.error
 from typing import Any
 
 import pytest
@@ -199,9 +201,6 @@ def test_run_fails_when_nws_fails_everywhere(table, pushes):
 
 
 def test_run_fails_only_after_every_point_used_its_retries(table, pushes, monkeypatch):
-    import types
-    import urllib.error
-
     add_device(table, cities=[("Indianapolis", INDY), ("Chicago", CHICAGO)])
     requests: list[str] = []
 
