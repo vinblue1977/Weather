@@ -2,6 +2,7 @@
 
 import json
 import logging
+import random
 import time
 import urllib.error
 import urllib.parse
@@ -15,16 +16,22 @@ URL = "https://api.weather.gov/alerts/active"
 # NWS asks every client to identify itself. No personal contact details: the project page is the contact.
 USER_AGENT = "weather-pwa (github.com/vinblue1977/Weather)"
 TIMEOUT = 6
-RETRY_DELAYS = (0.5, 1.5)  # seconds before the 2nd and 3rd attempt
+MAX_ATTEMPTS = 3
+BACKOFF_BASE = 0.5  # seconds before the 2nd attempt; doubles each time, then jittered to 50-100 %
+BACKOFF_MAX = 4.0
+RETRY_AFTER_CAP = 5.0  # a longer Retry-After than this is not waited out: the next minute's run tries again
+POINT_BUDGET = (
+    15.0  # seconds for all attempts and waits of one point; poller.FETCH_BUDGET (20) and the 45 s Lambda timeout are larger
+)
 
 
 class NwsError(Exception):
     """NWS could not be reached or answered with an error even after retries."""
 
 
-def _get(url: str) -> bytes:
+def _get(url: str, timeout: float = TIMEOUT) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/geo+json"})  # noqa: S310
-    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:  # noqa: S310 - fixed https host
+    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - fixed https host
         return response.read(2_000_000)
 
 
@@ -38,27 +45,54 @@ def _features(data: Any) -> list[dict[str, Any]]:
     return [f for f in features if isinstance(f, dict)]  # one malformed entry must not hide the others
 
 
+def _delay(attempt: int, error: Exception) -> float:
+    """Seconds to wait before the next attempt: exponential backoff with jitter, or a (capped) Retry-After if longer."""
+    backoff = min(BACKOFF_MAX, BACKOFF_BASE * 2**attempt)
+    delay = backoff * (0.5 + random.random() / 2)  # noqa: S311 - jitter, not security
+    if isinstance(error, urllib.error.HTTPError) and error.headers is not None:
+        try:
+            delay = max(delay, min(float(error.headers.get("Retry-After", 0)), RETRY_AFTER_CAP))
+        except TypeError, ValueError:
+            pass  # an HTTP-date or junk: keep the backoff
+    return delay
+
+
 def fetch_point(point: str) -> list[dict[str, Any]]:
     """Active alerts at "lat,lon" (as GeoJSON features). Raises NwsError once the retries are used up.
 
-    A point NWS does not cover (400/404) is not an error: it simply has no alerts. A reply that is not the expected
-    JSON object is an error for this point only.
+    Only transient failures are retried (timeouts, connection errors, 429, 5xx, a body that is not JSON), at most
+    MAX_ATTEMPTS times and within POINT_BUDGET seconds. A point NWS does not cover (400/404) is not an error: it simply
+    has no alerts. Any other 4xx, or a reply that is not the expected JSON object, fails this point at once.
     """
     url = f"{URL}?{urllib.parse.urlencode({'point': point}, safe=',')}"
+    start = time.monotonic()
     last: Exception | None = None
-    for attempt in range(len(RETRY_DELAYS) + 1):
+    attempts = 0
+    for attempt in range(MAX_ATTEMPTS):
         if attempt:
-            time.sleep(RETRY_DELAYS[attempt - 1])
+            wait = _delay(attempt - 1, last or NwsError())
+            if time.monotonic() - start + wait >= POINT_BUDGET:
+                break  # no time for another wait and request
+            time.sleep(wait)
+        attempts += 1
         try:
-            return _features(json.loads(_get(url)))
+            features = _features(json.loads(_get(url, min(TIMEOUT, POINT_BUDGET - (time.monotonic() - start)))))
         except urllib.error.HTTPError as exc:
             if exc.code in (400, 404):
-                return []
-            if exc.code != 429 and exc.code < 500:
+                features = []
+            elif exc.code != 429 and exc.code < 500:
                 raise NwsError(f"NWS answered {exc.code}") from exc
-            last = exc
+            else:
+                last = exc
+                continue
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:  # ValueError: a body that is not JSON
             last = exc
+            continue
+        if attempts > 1:
+            log.warning("NWS point recovered after %d attempts (last error %s)", attempts, type(last).__name__)
+        return features
+    if attempts > 1:
+        log.warning("NWS point failed after %d attempts (last error %s)", attempts, type(last).__name__)
     raise NwsError(f"NWS unavailable: {type(last).__name__}")
 
 
