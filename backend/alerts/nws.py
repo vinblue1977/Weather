@@ -1,5 +1,6 @@
 """National Weather Service alerts client: active alerts for one point, tolerant of NWS being flaky."""
 
+import email.utils
 import json
 import logging
 import random
@@ -47,13 +48,23 @@ def _features(data: Any) -> list[dict[str, Any]]:
 
 
 def _retry_after(error: Exception) -> float | None:
-    """The server's Retry-After in seconds, if it sent a readable one (an HTTP-date or junk counts as none)."""
-    if isinstance(error, urllib.error.HTTPError) and error.headers is not None:
-        try:
-            return max(0.0, float(error.headers.get("Retry-After", "")))
-        except TypeError, ValueError:
-            return None
-    return None
+    """The server's Retry-After in seconds (a number, or an HTTP-date counted from now), or None if absent or junk."""
+    if not isinstance(error, urllib.error.HTTPError) or error.headers is None:
+        return None
+    value = str(error.headers.get("Retry-After", "")).strip()
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        pass
+    try:
+        return max(0.0, email.utils.parsedate_to_datetime(value).timestamp() - time.time())
+    except ValueError:
+        return None
+
+
+def _describe(error: Exception | None) -> str:
+    """What failed, for the error and the log: the HTTP status, or the exception type. No URL, no point."""
+    return f"HTTP {error.code}" if isinstance(error, urllib.error.HTTPError) else type(error).__name__
 
 
 def _delay(attempt: int, error: Exception) -> float:
@@ -99,11 +110,10 @@ def fetch_point(point: str) -> list[dict[str, Any]]:
             last = exc
             continue
         if attempts > 1:
-            log.warning("NWS point recovered after %d attempts (last error %s)", attempts, type(last).__name__)
+            log.warning("NWS point recovered after %d attempts (last error %s)", attempts, _describe(last))
         return features
-    if attempts > 1:
-        log.warning("NWS point failed after %d attempts (last error %s)", attempts, type(last).__name__)
-    raise NwsError(f"NWS unavailable: {type(last).__name__}")
+    log.warning("NWS point abandoned after %d attempt(s) (last error %s)", attempts, _describe(last))
+    raise NwsError(f"NWS unavailable: {_describe(last)}")
 
 
 def _epoch(value: Any) -> int | None:

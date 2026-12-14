@@ -148,7 +148,7 @@ class WeatherStack(Stack):
         fn = self._function(
             "Poller",
             "alerts.handler.handler",
-            timeout=45,  # well under the 1-minute schedule; NWS requests stop after 30 s
+            timeout=45,  # under the 1-minute schedule; NWS requests stop after 20 s (FETCH_BUDGET), 15 s per point
             concurrency=1,  # runs never overlap, so two runs cannot both announce the same alert
             retry_attempts=0,  # a throttled or failed minute is skipped, not queued behind the next one
         )
