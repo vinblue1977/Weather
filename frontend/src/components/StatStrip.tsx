@@ -1,13 +1,13 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 
-import { humidityOutlook, rainOutlook, snowOutlook, windOutlook } from '../weather/outlook';
-import { fmtHour, fmtTotal, SNOW_MIN_IN, type Tiles } from '../weather/summary';
+import { humidityOutlook, precipOutlook, windOutlook } from '../weather/outlook';
+import { fmtHour, fmtTotal, type Tiles } from '../weather/summary';
 import type { Current, Hour } from '../weather/types';
 
-type Panel = 'rain' | 'wind' | 'humidity' | 'snow';
+type Panel = 'precip' | 'wind' | 'humidity';
 
-const LABELS: Record<Panel, string> = { rain: 'Rain details', wind: 'Wind details', humidity: 'Humidity details', snow: 'Snow details' };
+const LABELS: Record<Panel, string> = { precip: 'Precipitation details', wind: 'Wind details', humidity: 'Humidity details' };
 
 const whole = (v: number | null, unit = '') => (v === null ? '–' : `${Math.round(v)}${unit}`);
 
@@ -28,10 +28,10 @@ const snowCell = (v: number | null) => cell(v, 0.1);
 const spoken = (v: number | null) => (v === null ? 'unknown' : v <= 0 ? 'none' : v < 0.01 ? 'under 0.01 inches' : `${Number(v.toFixed(2))} inches`);
 
 /** The 24-hour total under a chart. */
-function Total({ inches, ahead, wet }: { inches: number | null; ahead: number; wet?: boolean }) {
+function Total({ value, ahead }: { value: string; ahead: number }) {
   return (
     <p class="ototal">
-      <span>Total, next {ahead} hours</span> <b>{fmtTotal(inches, wet)}</b>
+      <span>Total, next {ahead} hours</span> <b>{value}</b>
     </p>
   );
 }
@@ -81,22 +81,36 @@ function Columns<B extends { time: string }>({ blocks, bars, rows, say }: { bloc
 
 const fill = (kind: string, share: number) => <i class={kind} style={{ height: `${share * 100}%` }} />;
 
-function RainDetails({ hours }: { hours: Hour[] }) {
-  const r = rainOutlook(hours);
+function PrecipDetails({ hours }: { hours: Hour[] }) {
+  const o = precipOutlook(hours);
+  const amounts = [o.hasRain ? 'rain' : '', o.snowMeasured ? 'snow' : ''].filter(Boolean);
+  const sub =
+    'Chance of precipitation, each 3 hours.' +
+    (amounts.length > 0 ? ` ${amounts.join(' and ').replace(/^./, (c) => c.toUpperCase())} in inches.` : '') +
+    (o.hasSnow && !o.snowMeasured ? ' No snow amount is forecast.' : '');
+  const rows: Row<(typeof o.blocks)[number]>[] = [{ label: 'Chance', tone: 'main', value: (b) => whole(b.pop, '%') }];
+  if (o.hasRain) rows.push({ label: 'Rain in', tone: 'second', value: (b) => rainCell(b.rain) });
+  if (o.snowMeasured) rows.push({ label: 'Snow in', tone: o.hasRain ? 'third' : 'second', value: (b) => snowCell(b.snow) });
+  // An amount NWS did not give is left out rather than written as a dash.
+  const totals = [
+    o.hasRain && o.rainTotal !== null ? `${fmtTotal(o.rainTotal, o.rainWet)}${o.snowMeasured ? ' rain' : ''}` : '',
+    o.snowMeasured ? `${fmtTotal(o.snowTotal)}${o.hasRain ? ' snow' : ''}` : '',
+  ].filter(Boolean);
   return (
     <>
-      <h2 class="otitle">{r.title}</h2>
-      <p class="osub">Chance of rain or snow, and rain in inches.</p>
+      <h2 class="otitle">{o.title}</h2>
+      <p class="osub">{sub}</p>
       <Columns
-        blocks={r.blocks}
-        bars={(b) => fill('f-rain', (b.pop ?? 0) / 100)}
-        rows={[
-          { label: 'Chance', tone: 'main', value: (b) => whole(b.pop, '%') },
-          { label: 'Inches', tone: 'second', value: (b) => rainCell(b.rain) },
-        ]}
-        say={(b) => `chance ${b.pop === null ? 'unknown' : whole(b.pop, '%')}, rain ${spoken(b.rain)}`}
+        blocks={o.blocks}
+        bars={(b) => fill(b.kind === 'snow' ? 'f-snow' : 'f-rain', (b.pop ?? 0) / 100)}
+        rows={rows}
+        say={(b) =>
+          [`chance ${b.pop === null ? 'unknown' : whole(b.pop, '%')}`, o.hasRain ? `rain ${spoken(b.rain)}` : '', o.snowMeasured ? `snow ${spoken(b.snow)}` : '']
+            .filter(Boolean)
+            .join(', ')
+        }
       />
-      <Total inches={r.total} ahead={r.ahead} wet={r.wet} />
+      {totals.length > 0 ? <Total value={totals.join(' · ')} ahead={o.ahead} /> : null}
       <a class="olink" href="#/map">See radar on Map ›</a>
     </>
   );
@@ -149,52 +163,9 @@ function HumidityDetails({ hours, current }: { hours: Hour[]; current: Current }
   );
 }
 
-function SnowDetails({ hours }: { hours: Hour[] }) {
-  const s = snowOutlook(hours);
-  if (s.noAmount) {
-    return (
-      <>
-        <h2 class="otitle">{s.title}</h2>
-        <p class="osub">Chance of snow, each 3 hours. No amount is forecast.</p>
-        <Columns
-          blocks={s.blocks}
-          bars={(b) => fill('f-snow', (b.pop ?? 0) / 100)}
-          rows={[{ label: 'Chance', tone: 'main', value: (b) => whole(b.pop, '%') }]}
-          say={(b) => `chance ${b.pop === null ? 'unknown' : whole(b.pop, '%')}`}
-        />
-        <a class="olink" href="#/map">See radar on Map ›</a>
-      </>
-    );
-  }
-  // At least half an inch to a full bar, so a trace does not look like a storm.
-  const tallest = Math.max(0.5, ...s.blocks.map((b) => b.snow ?? 0));
-  return (
-    <>
-      <h2 class="otitle">{s.title}</h2>
-      <p class="osub">Snow in inches, each 3 hours.</p>
-      <Columns
-        blocks={s.blocks}
-        bars={(b) => fill('f-snow', (b.snow ?? 0) / tallest)}
-        rows={[{ label: 'Inches', tone: 'main', value: (b) => snowCell(b.snow) }]}
-        say={(b) => `snow ${spoken(b.snow)}`}
-      />
-      <Total inches={s.total} ahead={s.ahead} />
-      <a class="olink" href="#/map">See radar on Map ›</a>
-    </>
-  );
-}
-
-/** Rain, wind, humidity and snow in one row. Tapping a tile opens its next 24 hours below; one at a time. */
+/** Precipitation, wind and humidity in one row. Tapping a tile opens its next 24 hours below; one at a time. */
 export function StatStrip({ tiles: t, hours, current }: { tiles: Tiles; hours: Hour[]; current: Current }) {
-  const [picked, setOpen] = useState<Panel | null>(null);
-  // Under 0.005 inches is nothing worth a tile. Snow told only by the weather code (NWS has no amounts) gets a tile too, showing its chance.
-  const measured = t.snowIn !== null && t.snowIn >= SNOW_MIN_IN;
-  const snowy = measured || t.snowWet;
-  // A refresh can take the snow tile away: its card goes with it, and stays closed if the snow comes back.
-  const open = picked === 'snow' && !snowy ? null : picked;
-  useEffect(() => {
-    if (open !== picked) setOpen(open);
-  }, [open, picked]);
+  const [open, setOpen] = useState<Panel | null>(null);
   const tap = (panel: Panel, children: ComponentChildren) => {
     const on = open === panel;
     return (
@@ -206,12 +177,12 @@ export function StatStrip({ tiles: t, hours, current }: { tiles: Tiles; hours: H
   };
   return (
     <>
-      <section class="stats" aria-label="Rain, wind and humidity">
-        {tap('rain', (
+      <section class="stats" aria-label="Precipitation, wind and humidity">
+        {tap('precip', (
           <>
-            <span class="stat-v">{t.rainChance ?? '–'}<small>%</small></span>
-            <span class="sl">Rain next 24 h</span>
-            {t.rainIn === null ? null : <span class="sn">{fmtTotal(t.rainIn, t.rainWet)}</span>}
+            <span class="stat-v">{t.precipChance ?? '–'}{t.precipChance === null ? null : <small>%</small>}</span>
+            <span class="sl">{t.precipLabel}</span>
+            {t.precipSub ? <span class="sn">{t.precipSub}</span> : null}
           </>
         ))}
         {tap('wind', (
@@ -228,24 +199,12 @@ export function StatStrip({ tiles: t, hours, current }: { tiles: Tiles; hours: H
             {t.dew === null ? null : <span class="sn">Dew point {t.dew}°</span>}
           </>
         ))}
-        {snowy ? tap('snow', (
-          <>
-            {measured ? (
-              <span class="stat-v">{fmtTotal(t.snowIn).replace(' in', '')}<small> in</small></span>
-            ) : (
-              <span class="stat-v">{t.snowChance ?? '–'}{t.snowChance === null ? null : <small>%</small>}</span>
-            )}
-            <span class="sl">Snow</span>
-            <span class="sn">{t.snowWhen}</span>
-          </>
-        )) : null}
       </section>
       {open ? (
         <div class="card" id="stat-details" role="region" aria-label={LABELS[open]}>
-          {open === 'rain' ? <RainDetails hours={hours} /> : null}
+          {open === 'precip' ? <PrecipDetails hours={hours} /> : null}
           {open === 'wind' ? <WindDetails hours={hours} current={current} /> : null}
           {open === 'humidity' ? <HumidityDetails hours={hours} current={current} /> : null}
-          {open === 'snow' ? <SnowDetails hours={hours} /> : null}
         </div>
       ) : null}
     </>

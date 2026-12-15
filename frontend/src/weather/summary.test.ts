@@ -98,12 +98,12 @@ describe('unknown values', () => {
   it('shows nulls instead of zeros in the tiles', () => {
     const blank = hours(rep('dry', 50, 24)).map((h) => ({ ...h, pop: null, rain: null, snow: null, gust: null, dew: null }));
     const t = tiles({ ...current, wind: null, gust: null, dir: null, humidity: null }, blank);
-    expect(t).toMatchObject({ windNow: null, windDir: '', gust: null, rainIn: null, rainChance: null, snowIn: null, humidity: null, dew: null });
-    expect(t.snowWhen).toBe('None expected');
+    expect(t).toMatchObject({ windNow: null, windDir: '', gust: null, precipChance: null, humidity: null, dew: null });
+    expect(t.precipSub).toBe('None expected');
   });
   it('still sums what is known', () => {
     const some = hours(rep('dry', 50, 24)).map((h, i) => ({ ...h, rain: i === 0 ? 0.3 : null, pop: i === 1 ? 40 : null }));
-    expect(tiles(current, some)).toMatchObject({ rainIn: 0.3, rainChance: 40 });
+    expect(tiles(current, some)).toMatchObject({ precipChance: 40, precipLabel: 'Rain next 24 h', precipSub: '0.3 in' });
   });
   it('builds headline and tip without measurements', () => {
     const blank = hours(rep('dry', 60, 24)).map((h) => ({ ...h, pop: null, rain: null, snow: null, gust: null }));
@@ -122,11 +122,15 @@ describe('chips and tiles', () => {
   });
   it('sums the next 24 hours', () => {
     const t = tiles(current, rainThenSnow);
-    expect(t).toMatchObject({ windNow: 24, windDir: 'SW', gust: 38, rainIn: 0.4, snowIn: 1.2, rainChance: 80, humidity: 88 });
-    expect(t.snowWhen).toBe('8 PM – 2 AM');
+    expect(t).toMatchObject({ windNow: 24, windDir: 'SW', gust: 38, precipChance: 80, humidity: 88 });
+    expect(t).toMatchObject({ precipLabel: 'Rain, then snow', precipSub: 'Snow from 8 PM' });
   });
-  it('says so when no snow is expected', () => {
-    expect(tiles(current, hours(rep('dry', 50, 24))).snowWhen).toBe('None expected');
+  it('says so when nothing is expected', () => {
+    expect(tiles(current, hours(rep('dry', 50, 24)))).toMatchObject({ precipLabel: 'Precipitation', precipSub: 'None expected' });
+  });
+  it('gives snow its time, and snow before rain in that order', () => {
+    expect(tiles(current, hours([...rep('dry', 50, 2), ...rep('snow', 30, 3), ...rep('dry', 50, 19)]))).toMatchObject({ precipLabel: 'Snow next 24 h', precipSub: '6 PM – 9 PM' });
+    expect(tiles(current, hours([...rep('snow', 30, 2), ...rep('rain', 34, 2), ...rep('dry', 40, 20)]))).toMatchObject({ precipLabel: 'Snow, then rain', precipSub: 'Rain from 6 PM' });
   });
 });
 
@@ -205,12 +209,17 @@ describe('flurriesChip', () => {
   });
 });
 
-describe('tiles snowChance', () => {
-  it('takes the highest chance over every snowy stretch, and is null when the chance is unknown', () => {
+describe('tiles precipChance', () => {
+  it('uses the chance of the wet hours, not of a dry hour beside them', () => {
+    const hs = hours([...rep('dry', 50, 2), ...rep('snow', 30, 2), ...rep('dry', 50, 20)]).map((h, i) => ({ ...h, snow: null, pop: i === 0 ? 90 : h.code === 73 ? 35 : 5 }));
+    expect(tiles(current, hs).precipChance).toBe(35);
+    expect(tiles(current, hours(rep('dry', 50, 24)).map((h) => ({ ...h, pop: 40 }))).precipChance).toBe(40);
+  });
+  it('takes the highest chance of rain or snow, and is null when the chance is unknown', () => {
     const hs = hours([...rep('dry', 50, 2), ...rep('snow', 30, 1), ...rep('dry', 50, 3), ...rep('snow', 30, 1)]).map((h) => ({ ...h, snow: null, pop: h.code === 73 ? 20 : 0 }));
     const later = hs.map((h, i) => (i === 6 ? { ...h, pop: 70 } : h));
-    expect(tiles(current, hs)).toMatchObject({ snowWet: true, snowChance: 20 });
-    expect(tiles(current, later).snowChance).toBe(70);
-    expect(tiles(current, hs.map((h) => ({ ...h, pop: null }))).snowChance).toBeNull();
+    expect(tiles(current, hs)).toMatchObject({ precipLabel: 'Snow next 24 h', precipChance: 20 });
+    expect(tiles(current, later).precipChance).toBe(70);
+    expect(tiles(current, hs.map((h) => ({ ...h, pop: null }))).precipChance).toBeNull();
   });
 });

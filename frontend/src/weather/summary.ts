@@ -266,16 +266,12 @@ export interface Tiles {
   windNow: number | null;
   windDir: string;
   gust: number | null;
-  rainIn: number | null;
-  /** Rain is forecast, whether or not an amount is. */
-  rainWet: boolean;
-  rainChance: number | null;
-  snowIn: number | null;
-  /** Snow is forecast, whether or not an amount is (NWS gives none). */
-  snowWet: boolean;
-  /** Highest chance of precipitation in the snowy hours; null when there is no snow or the chance is unknown. */
-  snowChance: number | null;
-  snowWhen: string;
+  /** Highest chance of rain or snow in the next 24 hours; null when unknown. */
+  precipChance: number | null;
+  /** "Rain next 24 h", "Snow next 24 h", "Rain, then snow", "Snow, then rain", or "Precipitation" when none is forecast. */
+  precipLabel: string;
+  /** Under the label: rain's amount, snow's time, when the second kind starts, or "None expected". Empty when unknown. */
+  precipSub: string;
   humidity: number | null;
   dew: number | null;
 }
@@ -287,7 +283,7 @@ function known(values: (number | null)[]): number[] {
 /** Snow of at least this many inches in 24 hours is shown as an amount; the tile and the card both ask here. */
 export const SNOW_MIN_IN = 0.005;
 
-/** Numbers for the wind, rain, snow and humidity tiles (next 24 hours). */
+/** Numbers for the precipitation, wind and humidity tiles (next 24 hours). */
 export function tiles(current: Current, hours: Hour[]): Tiles {
   const win = hours.slice(0, AHEAD);
   const sum = (f: (h: Hour) => number | null): number | null => {
@@ -300,27 +296,44 @@ export function tiles(current: Current, hours: Hour[]): Tiles {
     return v.length === 0 ? null : Math.round(Math.max(...v));
   };
   const round = (v: number | null): number | null => (v === null ? null : Math.round(v));
-  const snowPhases = phases(hours).filter((p) => p.kind === 'snow');
-  const snow = snowPhases[0];
+  const all = phases(hours);
+  const rainPhase = all.find((p) => p.kind === 'rain');
+  const snowPhase = all.find((p) => p.kind === 'snow');
+  const rainIn = sum((h) => h.rain);
   const snowIn = sum((h) => h.snow);
-  // Snow can add up without any one hour having enough to give a time.
-  let snowWhen = !snowIn ? 'None expected' : isTraceSnow(snowIn) ? 'Trace' : 'Light';
-  if (snow) {
-    const from = snow.start <= 0 ? 'Now' : fmtHour(hours[snow.start]?.time ?? '');
-    const to = phaseEnd(hours, snow);
-    snowWhen = to ? `${from} – ${fmtHour(to)}` : `From ${from}`;
+  // Amounts too small to make a wet hour can still add up to something worth saying.
+  const rains = rainPhase !== undefined || (rainIn ?? 0) > 0;
+  const snows = snowPhase !== undefined || (snowIn ?? 0) >= SNOW_MIN_IN;
+  // With rain or snow forecast the chance is that of its own hours, not of a dry hour beside them (unless they give none).
+  const wetHours = all.flatMap((p) => hours.slice(p.start, p.end));
+  const chanceHours = wetHours.length > 0 ? wetHours : win;
+  const from = (p: { start: number } | undefined) => (!p || p.start <= 0 ? 'Now' : fmtHour(hours[p.start]?.time ?? ''));
+  let precipLabel = 'Precipitation';
+  let precipSub = 'None expected';
+  if (rains && snows) {
+    const snowFirst = snowPhase !== undefined && (rainPhase === undefined || snowPhase.start < rainPhase.start);
+    precipLabel = snowFirst ? 'Snow, then rain' : 'Rain, then snow';
+    const later = snowFirst ? rainPhase : snowPhase;
+    precipSub = later ? `${snowFirst ? 'Rain' : 'Snow'} from ${from(later)}` : 'Rain and snow';
+  } else if (rains) {
+    precipLabel = 'Rain next 24 h';
+    precipSub = rainIn === null ? '' : fmtTotal(rainIn, rainPhase !== undefined);
+  } else if (snows) {
+    precipLabel = 'Snow next 24 h';
+    // Snow can add up without any one hour having enough to give a time.
+    precipSub = isTraceSnow(snowIn ?? 0) ? 'Trace' : 'Light';
+    if (snowPhase) {
+      const to = phaseEnd(hours, snowPhase);
+      precipSub = to ? `${from(snowPhase)} – ${fmtHour(to)}` : `From ${from(snowPhase)}`;
+    }
   }
   return {
     windNow: round(current.wind),
     windDir: compass(current.dir),
     gust: max([current.gust, ...win.slice(0, 6).map((h) => h.gust)]),
-    rainIn: sum((h) => h.rain),
-    rainWet: phases(hours).some((p) => p.kind === 'rain'),
-    rainChance: max(win.map((h) => h.pop)),
-    snowIn,
-    snowWet: snow !== undefined,
-    snowChance: max(snowPhases.flatMap((p) => hours.slice(p.start, p.end).map((h) => h.pop))),
-    snowWhen,
+    precipChance: max(chanceHours.map((h) => h.pop)) ?? max(win.map((h) => h.pop)),
+    precipLabel,
+    precipSub,
     humidity: round(current.humidity),
     dew: round(hours[0] ? airNow(current, hours[0]).dew : null),
   };
