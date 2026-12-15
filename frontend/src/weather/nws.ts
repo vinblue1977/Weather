@@ -19,7 +19,7 @@ export function buildPointsUrl(lat: number, lon: number): string {
 }
 
 /** A forecast link from a points response; it must stay on api.weather.gov over https. */
-export function linkFromPoints(json: unknown, key: 'forecastHourly' | 'forecast'): string {
+export function linkFromPoints(json: unknown, key: 'forecastHourly' | 'forecast' | 'forecastGridData'): string {
   const p = isRecord(json) && isRecord(json.properties) ? json.properties[key] : undefined;
   if (typeof p !== 'string') throw new WeatherError('bad-response');
   let url: URL;
@@ -260,6 +260,37 @@ export function parseNwsForecast(json: unknown, now: number, daily?: unknown): F
   return { fetchedAt: now, utcOffset: first.utcOffset, current, hours: all.slice(0, 48), allHours: all.filter((h) => dates.includes(h.time.slice(0, 10))), days, source: 'nws' };
 }
 
+interface NwsParts {
+  forecast: Forecast;
+  /** The raw grid data link, which holds snow amounts; null when NWS did not give one. */
+  gridUrl: string | null;
+}
+
+async function fetchNwsParts(
+  fetcher: Fetcher,
+  lat: number,
+  lon: number,
+  signal?: AbortSignal,
+  now: () => number = Date.now,
+): Promise<NwsParts> {
+  const points = await getJson(fetcher, buildPointsUrl(lat, lon), signal, GEO);
+  const hourlyUrl = linkFromPoints(points, 'forecastHourly');
+  // The 12-hour forecast only refines today's high, and the grid link is only for snow amounts: both are optional.
+  const optional = (key: 'forecast' | 'forecastGridData') => {
+    try {
+      return linkFromPoints(points, key);
+    } catch {
+      return null;
+    }
+  };
+  const dailyUrl = optional('forecast');
+  const [hourly, daily] = await Promise.all([
+    getJson(fetcher, hourlyUrl, signal, GEO),
+    dailyUrl ? getJson(fetcher, dailyUrl, signal, GEO).catch(() => undefined) : Promise.resolve(undefined),
+  ]);
+  return { forecast: parseNwsForecast(hourly, now(), daily), gridUrl: optional('forecastGridData') };
+}
+
 export async function fetchNwsForecast(
   fetcher: Fetcher,
   lat: number,
@@ -267,24 +298,10 @@ export async function fetchNwsForecast(
   signal?: AbortSignal,
   now: () => number = Date.now,
 ): Promise<Forecast> {
-  const points = await getJson(fetcher, buildPointsUrl(lat, lon), signal, GEO);
-  const hourlyUrl = linkFromPoints(points, 'forecastHourly');
-  // The 12-hour forecast only refines today's high; the forecast still works without it.
-  const dailyUrl = (() => {
-    try {
-      return linkFromPoints(points, 'forecast');
-    } catch {
-      return null;
-    }
-  })();
-  const [hourly, daily] = await Promise.all([
-    getJson(fetcher, hourlyUrl, signal, GEO),
-    dailyUrl ? getJson(fetcher, dailyUrl, signal, GEO).catch(() => undefined) : Promise.resolve(undefined),
-  ]);
-  return parseNwsForecast(hourly, now(), daily);
+  return (await fetchNwsParts(fetcher, lat, lon, signal, now)).forecast;
 }
 
-/** The NWS top-up may delay the forecast by at most this long; after that the Open-Meteo forecast shows as it is. */
+/** The NWS top-up (hours, then snow amounts) may delay the forecast by at most this long in all; after that the Open-Meteo forecast shows as it is. */
 const TOP_UP_MS = 2000;
 /** NWS hours need at least this chance before they can turn a dry Open-Meteo hour wet. */
 const MERGE_MIN_POP = 30;
@@ -319,17 +336,99 @@ export function mergeNwsPrecip(base: Forecast, nws: Forecast): Forecast {
   return { ...base, hours, allHours, days };
 }
 
-/** Resolves to the NWS forecast, or null if it fails or takes longer than the top-up allowance. */
-function topUp(nws: Promise<Forecast>): Promise<Forecast | null> {
+/** Resolves to the value, or null if it fails or takes longer than `ms`. */
+function within<T>(promise: Promise<T>, ms: number): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), TOP_UP_MS);
+    timer = setTimeout(() => resolve(null), Math.max(0, ms));
   });
-  return Promise.race([nws.catch(() => null), late]).finally(() => clearTimeout(timer));
+  return Promise.race([promise.catch(() => null), late]).finally(() => clearTimeout(timer));
+}
+
+const MM_PER_INCH = 25.4;
+
+/** "2026-12-14T18:00:00+00:00/PT6H" -> start and end in ms since epoch. NWS writes days and hours only; anything else is dropped (null). */
+function parseInterval(v: unknown): { start: number; end: number } | null {
+  if (typeof v !== 'string') return null;
+  const [from, length] = v.split('/');
+  const start = Date.parse(from ?? '');
+  const m = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?)?$/.exec(length ?? '');
+  if (!m || Number.isNaN(start)) return null;
+  const hours = Number(m[1] ?? 0) * 24 + Number(m[2] ?? 0);
+  return hours > 0 ? { start, end: start + hours * 3_600_000 } : null;
+}
+
+export interface SnowBlock {
+  start: number;
+  end: number;
+  inches: number;
+}
+
+/** Snow in inches by time block from an NWS grid response; blocks with none are left out, and so is anything not in mm. */
+export function parseSnowGrid(json: unknown): SnowBlock[] {
+  const snow = isRecord(json) && isRecord(json.properties) ? json.properties.snowfallAmount : undefined;
+  if (!isRecord(snow) || snow.uom !== 'wmoUnit:mm' || !Array.isArray(snow.values)) return [];
+  const out: SnowBlock[] = [];
+  for (const v of snow.values) {
+    if (!isRecord(v) || typeof v.value !== 'number' || !(v.value > 0)) continue;
+    const span = parseInterval(v.validTime);
+    if (span) out.push({ ...span, inches: Math.round((v.value / MM_PER_INCH) * 1000) / 1000 });
+  }
+  return out;
+}
+
+/** A snowy hour with no amount of its own: one NWS called snow, which Open-Meteo has no snow for. */
+const needsSnowAmount = (h: Hour): boolean => hourWet(h) === 'snow' && (h.snow ?? 0) < 0.01;
+
+/**
+ * Gives snowy hours that have no amount a share of NWS's snow for the block they fall in (NWS gives a total for
+ * six hours, not hourly figures), and adds it to the day's snow. A block the forecast only partly covers counts
+ * for the hours it has, and amounts hours already have come off the block's snow first. Blocks with no snowy hour
+ * in them are left alone.
+ */
+export function applySnowAmounts(f: Forecast, blocks: SnowBlock[]): Forecast {
+  const offset = f.utcOffset;
+  if (offset === undefined || blocks.length === 0) return f;
+  const startMs = (h: Hour) => Date.parse(`${h.time}:00Z`) - offset * 1000;
+  // `hours` can run past the dates in `allHours`, so look at both.
+  const pool = new Map<string, Hour>();
+  for (const h of [...f.allHours, ...f.hours]) pool.set(h.time, h);
+  const share = new Map<string, number>();
+  for (const b of blocks) {
+    const inside = [...pool.values()].filter((h) => startMs(h) >= b.start && startMs(h) < b.end);
+    const open = inside.filter(needsSnowAmount);
+    if (open.length === 0) continue;
+    const length = (b.end - b.start) / 3_600_000;
+    const have = inside.filter((h) => !needsSnowAmount(h)).reduce((a, h) => a + (h.snow ?? 0), 0);
+    const left = Math.max(0, b.inches * (inside.length / length) - have);
+    for (const h of open) share.set(h.time, Math.round((left / open.length) * 10000) / 10000);
+  }
+  if (share.size === 0) return f;
+  const fix = (h: Hour): Hour => {
+    const v = share.get(h.time);
+    return v === undefined ? h : { ...h, snow: v };
+  };
+  const days = f.days.map((d) => {
+    let added = 0;
+    for (const [time, v] of share) if (time.slice(0, 10) === d.date) added += v;
+    return added > 0 ? { ...d, snow: Math.round(((d.snow ?? 0) + added) * 10000) / 10000 } : d;
+  });
+  return { ...f, hours: f.hours.map(fix), allHours: f.allHours.map(fix), days };
 }
 
 /**
- * Open-Meteo first, topped up with NWS's precipitation call (best effort, US only); if Open-Meteo fails for any reason
+ * Adds NWS's snow amounts when the forecast has snowy hours without one. The 230 KB grid is only fetched then, and a
+ * failure or running out of time (`ms`) leaves the forecast as it is. A cancel while waiting is still a cancel.
+ */
+async function withSnowAmounts(fetcher: Fetcher, f: Forecast, gridUrl: string | null, ms: number, signal?: AbortSignal): Promise<Forecast> {
+  if (!gridUrl || !f.allHours.some(needsSnowAmount) || ms <= 0) return f;
+  const json = await within(getJson(fetcher, gridUrl, signal, GEO), ms);
+  if (signal?.aborted) throw new WeatherError('aborted');
+  return json === null ? f : applySnowAmounts(f, parseSnowGrid(json));
+}
+
+/**
+ * Open-Meteo first, topped up with NWS's precipitation call and snow amounts (best effort, US only); if Open-Meteo fails for any reason
  * except a cancel or bad input, NWS alone. Throws Open-Meteo's error when both fail.
  */
 export async function fetchForecastWithBackup(
@@ -339,17 +438,22 @@ export async function fetchForecastWithBackup(
   signal?: AbortSignal,
   now: () => number = Date.now,
 ): Promise<Forecast> {
-  const nws = fetchNwsForecast(fetcher, lat, lon, signal, now);
+  const nws = fetchNwsParts(fetcher, lat, lon, signal, now);
   nws.catch(() => undefined); // handled below; this keeps a failure from being reported as unhandled while Open-Meteo loads
   try {
     const base = await fetchForecast(fetcher, lat, lon, signal, now);
-    const extra = await topUp(nws);
-    return extra ? mergeNwsPrecip(base, extra) : base;
+    // One allowance for the whole top-up: the NWS hours, then the snow amounts.
+    const deadline = Date.now() + TOP_UP_MS;
+    const extra = await within(nws, TOP_UP_MS);
+    if (!extra) return base;
+    return await withSnowAmounts(fetcher, mergeNwsPrecip(base, extra.forecast), extra.gridUrl, deadline - Date.now(), signal);
   } catch (e) {
     if (!(e instanceof WeatherError) || e.code === 'aborted' || e.code === 'invalid-input') throw e;
     try {
-      return await nws;
-    } catch {
+      const parts = await nws;
+      return await withSnowAmounts(fetcher, parts.forecast, parts.gridUrl, TOP_UP_MS, signal);
+    } catch (e2) {
+      if (e2 instanceof WeatherError && e2.code === 'aborted') throw e2;
       throw e;
     }
   }
