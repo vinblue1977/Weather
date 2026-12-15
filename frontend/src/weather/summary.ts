@@ -271,6 +271,10 @@ export interface Tiles {
   rainWet: boolean;
   rainChance: number | null;
   snowIn: number | null;
+  /** Snow is forecast, whether or not an amount is (NWS gives none). */
+  snowWet: boolean;
+  /** Highest chance of precipitation in the snowy hours; null when there is no snow or the chance is unknown. */
+  snowChance: number | null;
   snowWhen: string;
   humidity: number | null;
   dew: number | null;
@@ -279,6 +283,9 @@ export interface Tiles {
 function known(values: (number | null)[]): number[] {
   return values.filter((v): v is number => v !== null);
 }
+
+/** Snow of at least this many inches in 24 hours is shown as an amount; the tile and the card both ask here. */
+export const SNOW_MIN_IN = 0.005;
 
 /** Numbers for the wind, rain, snow and humidity tiles (next 24 hours). */
 export function tiles(current: Current, hours: Hour[]): Tiles {
@@ -293,7 +300,8 @@ export function tiles(current: Current, hours: Hour[]): Tiles {
     return v.length === 0 ? null : Math.round(Math.max(...v));
   };
   const round = (v: number | null): number | null => (v === null ? null : Math.round(v));
-  const snow = phases(hours).find((p) => p.kind === 'snow');
+  const snowPhases = phases(hours).filter((p) => p.kind === 'snow');
+  const snow = snowPhases[0];
   const snowIn = sum((h) => h.snow);
   // Snow can add up without any one hour having enough to give a time.
   let snowWhen = !snowIn ? 'None expected' : isTraceSnow(snowIn) ? 'Trace' : 'Light';
@@ -310,6 +318,8 @@ export function tiles(current: Current, hours: Hour[]): Tiles {
     rainWet: phases(hours).some((p) => p.kind === 'rain'),
     rainChance: max(win.map((h) => h.pop)),
     snowIn,
+    snowWet: snow !== undefined,
+    snowChance: max(snowPhases.flatMap((p) => hours.slice(p.start, p.end).map((h) => h.pop))),
     snowWhen,
     humidity: round(current.humidity),
     dew: round(hours[0] ? airNow(current, hours[0]).dew : null),

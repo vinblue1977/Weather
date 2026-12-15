@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 
 import { humidityOutlook, rainOutlook, snowOutlook, windOutlook } from '../weather/outlook';
-import { fmtHour, fmtTotal, type Tiles } from '../weather/summary';
+import { fmtHour, fmtTotal, SNOW_MIN_IN, type Tiles } from '../weather/summary';
 import type { Current, Hour } from '../weather/types';
 
 type Panel = 'rain' | 'wind' | 'humidity' | 'snow';
@@ -151,6 +151,21 @@ function HumidityDetails({ hours, current }: { hours: Hour[]; current: Current }
 
 function SnowDetails({ hours }: { hours: Hour[] }) {
   const s = snowOutlook(hours);
+  if (s.noAmount) {
+    return (
+      <>
+        <h2 class="otitle">{s.title}</h2>
+        <p class="osub">Chance of snow, each 3 hours. No amount is forecast.</p>
+        <Columns
+          blocks={s.blocks}
+          bars={(b) => fill('f-snow', (b.pop ?? 0) / 100)}
+          rows={[{ label: 'Chance', tone: 'main', value: (b) => whole(b.pop, '%') }]}
+          say={(b) => `chance ${b.pop === null ? 'unknown' : whole(b.pop, '%')}`}
+        />
+        <a class="olink" href="#/map">See radar on Map ›</a>
+      </>
+    );
+  }
   // At least half an inch to a full bar, so a trace does not look like a storm.
   const tallest = Math.max(0.5, ...s.blocks.map((b) => b.snow ?? 0));
   return (
@@ -172,8 +187,9 @@ function SnowDetails({ hours }: { hours: Hour[] }) {
 /** Rain, wind, humidity and snow in one row. Tapping a tile opens its next 24 hours below; one at a time. */
 export function StatStrip({ tiles: t, hours, current }: { tiles: Tiles; hours: Hour[]; current: Current }) {
   const [picked, setOpen] = useState<Panel | null>(null);
-  // Under 0.005 inches is nothing worth a tile.
-  const snowy = t.snowIn !== null && t.snowIn >= 0.005;
+  // Under 0.005 inches is nothing worth a tile. Snow told only by the weather code (NWS has no amounts) gets a tile too, showing its chance.
+  const measured = t.snowIn !== null && t.snowIn >= SNOW_MIN_IN;
+  const snowy = measured || t.snowWet;
   // A refresh can take the snow tile away: its card goes with it, and stays closed if the snow comes back.
   const open = picked === 'snow' && !snowy ? null : picked;
   useEffect(() => {
@@ -214,7 +230,11 @@ export function StatStrip({ tiles: t, hours, current }: { tiles: Tiles; hours: H
         ))}
         {snowy ? tap('snow', (
           <>
-            <span class="stat-v">{fmtTotal(t.snowIn).replace(' in', '')}<small> in</small></span>
+            {measured ? (
+              <span class="stat-v">{fmtTotal(t.snowIn).replace(' in', '')}<small> in</small></span>
+            ) : (
+              <span class="stat-v">{t.snowChance ?? '–'}{t.snowChance === null ? null : <small>%</small>}</span>
+            )}
             <span class="sl">Snow</span>
             <span class="sn">{t.snowWhen}</span>
           </>

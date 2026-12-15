@@ -1,4 +1,4 @@
-import { airNow, chips, compass, fmtHour, peakWindDir, phaseEnd, phases, isTraceSnow } from './summary';
+import { airNow, chips, compass, fmtHour, peakWindDir, phaseEnd, phases, isTraceSnow, SNOW_MIN_IN } from './summary';
 import type { Current, Hour } from './types';
 
 const AHEAD = 24;
@@ -160,5 +160,10 @@ export function snowOutlook(all: Hour[]) {
     else title = to ? `Snow until ${fmtHour(to)}` : 'Snow all day';
     if (another) title += ', more later';
   }
-  return { title, blocks: blocks(hours).map((b) => ({ time: b[0].time, snow: sum(b, (h) => h.snow) })), total, ahead: hours.length };
+  return { title, blocks: blocks(hours).map((b) => ({ time: b[0].time, snow: sum(b, (h) => h.snow), pop: highest(b, (h) => h.pop)?.pop ?? null })),
+    total,
+    ahead: hours.length,
+    /** Snow is forecast but no amount is (NWS gives none): the card shows the chance instead. */
+    noAmount: phases(all).some((p) => p.kind === 'snow') && !((total ?? 0) >= SNOW_MIN_IN),
+  };
 }
