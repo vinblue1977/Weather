@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { buildPointsUrl, codeFromText, fetchForecastWithBackup, fetchNwsForecast, linkFromPoints, parseNwsForecast } from './nws';
-import { WeatherError, type Fetcher } from './types';
+import { buildPointsUrl, codeFromText, fetchForecastWithBackup, fetchNwsForecast, linkFromPoints, mergeNwsPrecip, parseNwsForecast } from './nws';
+import { hourWet } from './summary';
+import { WeatherError, type Fetcher, type Hour } from './types';
 
 const HOURLY = 'https://api.weather.gov/gridpoints/RAH/73,57/forecast/hourly';
 const DAILY = 'https://api.weather.gov/gridpoints/RAH/73,57/forecast';
@@ -199,6 +200,73 @@ describe('fetchForecastWithBackup', () => {
     };
     await expect(fetchForecastWithBackup(f, 35.77, -78.64, ctl.signal)).rejects.toMatchObject({ code: 'aborted' });
     await expect(fetchForecastWithBackup(f, 51.5, -0.1)).rejects.toMatchObject({ code: 'invalid-input' });
-    expect(urls.every((u) => u.includes('open-meteo'))).toBe(true);
+    expect(urls.some((u) => u.includes('open-meteo'))).toBe(true);
+    expect(urls.every((u) => u.includes('open-meteo') || u.startsWith('https://api.weather.gov/points/'))).toBe(true);
+  });
+});
+
+describe('mergeNwsPrecip', () => {
+  const snowy = (i: number) => (i >= 2 && i <= 3 ? { shortForecast: 'Chance Snow', probabilityOfPrecipitation: { value: 35 } } : i === 4 ? { shortForecast: 'Slight Chance Snow', probabilityOfPrecipitation: { value: 22 } } : {});
+  it('shows snow where NWS calls it and the main forecast is dry, and leaves other hours alone', () => {
+    const base = parseNwsForecast(hourly(10, () => ({ probabilityOfPrecipitation: { value: 5 } })), 0);
+    const out = mergeNwsPrecip(base, parseNwsForecast(hourly(10, snowy), 0));
+    expect(out.hours.map((h) => hourWet(h))).toEqual([null, null, 'snow', 'snow', null, null, null, null, null, null]);
+    expect(out.hours[2]?.pop).toBe(35);
+    expect(out.allHours.filter((h) => hourWet(h) === 'snow')).toHaveLength(2);
+  });
+  it('keeps the main forecast where it already has rain or snow', () => {
+    const base = parseNwsForecast(hourly(10, (i) => (i === 2 ? { shortForecast: 'Rain', probabilityOfPrecipitation: { value: 90 } } : {})), 0);
+    const out = mergeNwsPrecip(base, parseNwsForecast(hourly(10, snowy), 0));
+    expect(hourWet(out.hours[2] as Hour)).toBe('rain');
+    expect(hourWet(out.hours[3] as Hour)).toBe('snow');
+  });
+  it('ignores NWS hours under 30% or with no chance given, and gives a day a wet icon when two hours turn wet', () => {
+    const base = parseNwsForecast(hourly(10, () => ({ probabilityOfPrecipitation: { value: 5 } })), 0);
+    const low = parseNwsForecast(hourly(10, (i) => (i < 4 ? { shortForecast: 'Light Rain', probabilityOfPrecipitation: { value: 25 } } : {})), 0);
+    expect(mergeNwsPrecip(base, low)).toBe(base);
+    const out = mergeNwsPrecip(base, parseNwsForecast(hourly(10, snowy), 0));
+    expect(out.days[0]?.code).toBe(73);
+    expect(out.days[0]?.pop).toBe(35);
+  });
+  it('returns the main forecast untouched when NWS has nothing wet', () => {
+    const base = parseNwsForecast(hourly(10), 0);
+    expect(mergeNwsPrecip(base, parseNwsForecast(hourly(10), 0))).toBe(base);
+  });
+});
+
+describe('fetchForecastWithBackup top-up', () => {
+  const om = () => {
+    const t = Array.from({ length: 12 }, (_, i) => `2026-11-29T${String(14 + i).padStart(2, '0')}:00`);
+    const fill = (v: number | null) => t.map(() => v);
+    return { current: { time: '2026-11-29T14:00', temperature_2m: 34, apparent_temperature: 30, relative_humidity_2m: 80, is_day: 1, weather_code: 3, wind_speed_10m: 5, wind_gusts_10m: 9, wind_direction_10m: 90 },
+      hourly: { time: t, temperature_2m: fill(34), apparent_temperature: fill(30), precipitation_probability: fill(5), rain: fill(0), snowfall: fill(0), wind_speed_10m: fill(5), wind_gusts_10m: fill(9), wind_direction_10m: fill(90), weather_code: fill(3), relative_humidity_2m: fill(80), dew_point_2m: fill(28), showers: fill(0) },
+      daily: { time: ['2026-11-29'], weather_code: [3], temperature_2m_max: [35], temperature_2m_min: [30], precipitation_probability_max: [5], rain_sum: [0], snowfall_sum: [0], showers_sum: [0], sunrise: ['2026-11-29T07:00'], sunset: ['2026-11-29T16:30'], wind_speed_10m_max: [5], wind_gusts_10m_max: [9] } };
+  };
+  const snowy = (i: number) => (i >= 2 && i <= 3 ? { shortForecast: 'Chance Snow', probabilityOfPrecipitation: { value: 35 } } : {});
+  const fetcherWith = (nwsHourly: () => Promise<Response>): Fetcher => async (url) => {
+    if (url.includes('open-meteo')) return json(om());
+    if (url.startsWith('https://api.weather.gov/points/')) return json({ properties: { forecastHourly: HOURLY, forecast: DAILY } });
+    if (url === HOURLY) return nwsHourly();
+    return new Response('', { status: 503 });
+  };
+  it('adds NWS snow to a dry Open-Meteo forecast', async () => {
+    const out = await fetchForecastWithBackup(fetcherWith(async () => json(hourly(12, snowy))), 35.77, -78.64, undefined, () => 0);
+    expect(out.source).toBeUndefined();
+    expect(out.hours.filter((h) => hourWet(h) === 'snow')).toHaveLength(2);
+  });
+  it('returns Open-Meteo as it is when NWS fails', async () => {
+    const out = await fetchForecastWithBackup(fetcherWith(async () => new Response('', { status: 500 })), 35.77, -78.64, undefined, () => 0);
+    expect(out.hours.some((h) => hourWet(h) !== null)).toBe(false);
+  });
+  it('does not wait for a slow NWS', async () => {
+    vi.useFakeTimers();
+    try {
+      const p = fetchForecastWithBackup(fetcherWith(() => new Promise<Response>(() => undefined)), 35.77, -78.64, undefined, () => 0);
+      await vi.advanceTimersByTimeAsync(2100);
+      const out = await p;
+      expect(out.hours.some((h) => hourWet(h) !== null)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

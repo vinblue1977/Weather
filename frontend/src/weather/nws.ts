@@ -1,5 +1,7 @@
+import { codePrecip } from './codes';
 import { fetchForecast } from './forecast';
 import { getJson, isRecord } from './http';
+import { hourWet } from './summary';
 import { WeatherError, type Current, type Day, type Fetcher, type Forecast, type Hour } from './types';
 import { isUsLatLon } from './validate';
 
@@ -282,7 +284,54 @@ export async function fetchNwsForecast(
   return parseNwsForecast(hourly, now(), daily);
 }
 
-/** Open-Meteo first; if it fails for any reason except a cancel or bad input, NWS. Throws Open-Meteo's error when both fail. */
+/** The NWS top-up may delay the forecast by at most this long; after that the Open-Meteo forecast shows as it is. */
+const TOP_UP_MS = 2000;
+/** NWS hours need at least this chance before they can turn a dry Open-Meteo hour wet. */
+const MERGE_MIN_POP = 30;
+
+/**
+ * Open-Meteo and NWS often disagree about light snow: Open-Meteo can show a few percent where NWS calls "chance snow".
+ * Where NWS has a wet hour (its text names rain or snow and its chance is 30% or more) and Open-Meteo has none, take
+ * NWS's weather code and the higher chance, so the Today chips, cards and day rows say what NWS says. Open-Meteo's own
+ * wet hours stay. Amounts stay as Open-Meteo has them: NWS gives none, and the wet hour is told by its code.
+ */
+export function mergeNwsPrecip(base: Forecast, nws: Forecast): Forecast {
+  const wet = new Map<string, Hour>();
+  for (const h of nws.allHours) if (codePrecip(h.code) !== null && (h.pop ?? 0) >= MERGE_MIN_POP) wet.set(h.time, h);
+  if (wet.size === 0) return base;
+  const changed = new Set<string>();
+  const fix = (h: Hour): Hour => {
+    const w = wet.get(h.time);
+    if (!w || hourWet(h) !== null) return h;
+    changed.add(h.time.slice(0, 10));
+    return { ...h, code: w.code, pop: Math.max(h.pop ?? 0, w.pop ?? 0) };
+  };
+  const allHours = base.allHours.map(fix);
+  const hours = base.hours.map(fix);
+  // A day that gained wet hours gets a wet icon the same way NWS days do: two wet hours, or one with a 50% chance.
+  const days = base.days.map((d) => {
+    if (!changed.has(d.date) || d.code >= 51) return d;
+    const hs = allHours.filter((h) => h.time.slice(0, 10) === d.date);
+    const pop = Math.max(d.pop ?? 0, ...hs.map((h) => h.pop ?? 0));
+    const code = dayCode(hs, pop);
+    return code >= 51 ? { ...d, code, pop } : d;
+  });
+  return { ...base, hours, allHours, days };
+}
+
+/** Resolves to the NWS forecast, or null if it fails or takes longer than the top-up allowance. */
+function topUp(nws: Promise<Forecast>): Promise<Forecast | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), TOP_UP_MS);
+  });
+  return Promise.race([nws.catch(() => null), late]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Open-Meteo first, topped up with NWS's precipitation call (best effort, US only); if Open-Meteo fails for any reason
+ * except a cancel or bad input, NWS alone. Throws Open-Meteo's error when both fail.
+ */
 export async function fetchForecastWithBackup(
   fetcher: Fetcher,
   lat: number,
@@ -290,12 +339,16 @@ export async function fetchForecastWithBackup(
   signal?: AbortSignal,
   now: () => number = Date.now,
 ): Promise<Forecast> {
+  const nws = fetchNwsForecast(fetcher, lat, lon, signal, now);
+  nws.catch(() => undefined); // handled below; this keeps a failure from being reported as unhandled while Open-Meteo loads
   try {
-    return await fetchForecast(fetcher, lat, lon, signal, now);
+    const base = await fetchForecast(fetcher, lat, lon, signal, now);
+    const extra = await topUp(nws);
+    return extra ? mergeNwsPrecip(base, extra) : base;
   } catch (e) {
     if (!(e instanceof WeatherError) || e.code === 'aborted' || e.code === 'invalid-input') throw e;
     try {
-      return await fetchNwsForecast(fetcher, lat, lon, signal, now);
+      return await nws;
     } catch {
       throw e;
     }
