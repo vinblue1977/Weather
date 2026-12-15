@@ -101,13 +101,30 @@ describe('StatStrip', () => {
     act(() => box.querySelectorAll<HTMLButtonElement>('button.stat')[3]?.click());
     expect(box.querySelector('[role="region"]')).not.toBeNull();
 
-    // The NWS backup sends no snow amounts.
+    // No snow at all: no tile.
     show(day(() => ({ snow: null })));
     expect(box.querySelectorAll('button')).toHaveLength(3);
     expect(box.querySelector('[role="region"]')).toBeNull();
 
     show(snowing);
     expect(box.querySelector('[role="region"]')).toBeNull();
+  });
+});
+
+describe('snow told by the weather code only (NWS sends no amounts)', () => {
+  const nwsSnow = day((i) => (i >= 1 && i <= 2 ? { snow: null, code: 73, pop: 35 } : { snow: null, pop: 5 }));
+  it('shows a Snow tile with the chance, and a card with chances instead of inches', () => {
+    const box = document.createElement('div');
+    act(() => {
+      render(<StatStrip tiles={tiles(current, nwsSnow)} hours={nwsSnow} current={current} />, box);
+    });
+    const snow = box.querySelectorAll<HTMLButtonElement>('button.stat')[3];
+    expect(snow?.textContent).toContain('35%');
+    expect(snow?.textContent).toContain('Snow');
+    act(() => snow?.click());
+    const card = box.querySelector('[role="region"]');
+    expect(card?.textContent).toContain('Chance of snow');
+    expect(card?.textContent).not.toContain('Total');
   });
 });
 

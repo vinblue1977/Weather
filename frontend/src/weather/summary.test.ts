@@ -204,3 +204,13 @@ describe('flurriesChip', () => {
     expect(flurriesChip(far)).toBeNull();
   });
 });
+
+describe('tiles snowChance', () => {
+  it('takes the highest chance over every snowy stretch, and is null when the chance is unknown', () => {
+    const hs = hours([...rep('dry', 50, 2), ...rep('snow', 30, 1), ...rep('dry', 50, 3), ...rep('snow', 30, 1)]).map((h) => ({ ...h, snow: null, pop: h.code === 73 ? 20 : 0 }));
+    const later = hs.map((h, i) => (i === 6 ? { ...h, pop: 70 } : h));
+    expect(tiles(current, hs)).toMatchObject({ snowWet: true, snowChance: 20 });
+    expect(tiles(current, later).snowChance).toBe(70);
+    expect(tiles(current, hs.map((h) => ({ ...h, pop: null }))).snowChance).toBeNull();
+  });
+});
