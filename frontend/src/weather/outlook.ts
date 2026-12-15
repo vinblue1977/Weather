@@ -1,4 +1,4 @@
-import { airNow, chips, compass, fmtHour, peakWindDir, phaseEnd, phases, isTraceSnow, SNOW_MIN_IN } from './summary';
+import { airNow, chips, compass, fmtHour, hourWet, isTraceSnow, peakWindDir, phases, SNOW_MIN_IN } from './summary';
 import type { Current, Hour } from './types';
 
 const AHEAD = 24;
@@ -29,23 +29,45 @@ function sum(hours: Hour[], value: (h: Hour) => number | null): number | null {
   return known.length > 0 ? Math.round(known.reduce((a, b) => a + b, 0) * 10000) / 10000 : null;
 }
 
-/** What the Rain card on Today says about the next 24 hours. */
-export function rainOutlook(all: Hour[]) {
+/** What the Precipitation card on Today says about the next 24 hours. */
+export function precipOutlook(all: Hour[]) {
   const hours = all.slice(0, AHEAD);
   const pops = hours.map((h) => h.pop).filter((v): v is number => v !== null);
   const peakChance = pops.length > 0 ? Math.round(Math.max(...pops)) : null;
-  // With no rain coming, name the snow rather than calling its chance a chance of rain.
+  const rainTotal = sum(hours, (h) => h.rain);
+  const snowTotal = sum(hours, (h) => h.snow);
+  const kinds = phases(all);
+  const rainWet = kinds.some((p) => p.kind === 'rain');
+  // Amounts too small to make a wet hour can still add up to a total.
+  const hasRain = rainWet || (rainTotal ?? 0) > 0;
+  const snowMeasured = (snowTotal ?? 0) >= SNOW_MIN_IN;
+  const hasSnow = kinds.some((p) => p.kind === 'snow') || snowMeasured;
   const said = chips(all);
-  const title =
-    (said.find((c) => c.kind === 'rain') ?? said.find((c) => c.kind === 'snow'))?.text ??
-    (peakChance === null ? 'No rain forecast to show' : peakChance >= POSSIBLE ? `Rain possible, up to ${peakChance}% chance` : 'No rain expected');
+  let title: string;
+  if (said.length > 0) title = said.map((c, i) => (i === 0 ? c.text : `then ${c.text.charAt(0).toLowerCase()}${c.text.slice(1)}`)).join(', ');
+  else if (hasRain && hasSnow) title = 'Light rain and snow expected';
+  else if (hasSnow) title = isTraceSnow(snowTotal ?? 0) ? 'Only a trace of snow forecast' : 'Light snow expected';
+  else if (hasRain) title = isTraceSnow(rainTotal ?? 0) ? 'Only a trace of rain forecast' : 'Light rain expected';
+  else if (peakChance === null) title = 'No precipitation forecast to show';
+  else title = peakChance >= POSSIBLE ? `Precipitation possible, up to ${peakChance}% chance` : 'No rain or snow expected';
+  const snowOnly = hasSnow && !hasRain;
   return {
     title,
-    blocks: blocks(hours).map((b) => ({ time: b[0].time, pop: highest(b, (h) => h.pop)?.pop ?? null, rain: sum(b, (h) => h.rain) })),
-    total: sum(hours, (h) => h.rain),
+    blocks: blocks(hours).map((b) => {
+      const snowing = b.filter((h) => hourWet(h) === 'snow').length;
+      const raining = b.filter((h) => hourWet(h) === 'rain').length;
+      const kind: 'rain' | 'snow' = snowing > raining ? 'snow' : raining > 0 ? 'rain' : snowOnly ? 'snow' : 'rain';
+      return { time: b[0].time, kind, pop: highest(b, (h) => h.pop)?.pop ?? null, rain: sum(b, (h) => h.rain), snow: sum(b, (h) => h.snow) };
+    }),
+    rainTotal,
+    snowTotal,
     ahead: hours.length,
-    // A wet hour can come from the weather code alone, with no amount to measure.
-    wet: phases(all).some((p) => p.kind === 'rain'),
+    hasRain,
+    hasSnow,
+    /** Rain is forecast to fall, whether or not an amount is. */
+    rainWet,
+    /** Snow has an amount to show; NWS gives none, and then the card says so. */
+    snowMeasured,
   };
 }
 
@@ -143,27 +165,5 @@ export function humidityOutlook(all: Hour[], current: Current) {
       const peak = i === 0 ? b[0] : (highest(b, (h) => h.humidity) ?? b[0]);
       return { time: b[0].time, humidity: peak.humidity, dew: peak.dew };
     }),
-  };
-}
-
-/** What the Snow card on Today says about the next 24 hours. */
-export function snowOutlook(all: Hour[]) {
-  const hours = all.slice(0, AHEAD);
-  const total = sum(hours, (h) => h.snow);
-  const [phase, another] = phases(all).filter((p) => p.kind === 'snow');
-  // Amounts too small to make a snowy hour can still add up to a total on the tile.
-  let title = isTraceSnow(total ?? 0) ? 'Only a trace of snow forecast' : 'Light snow expected';
-  if (phase) {
-    const from = phase.start > 0 ? hours[phase.start]?.time : undefined;
-    const to = phaseEnd(all, phase);
-    if (from) title = to ? `Snow from ${fmtHour(from)} until ${fmtHour(to)}` : `Snow from ${fmtHour(from)}`;
-    else title = to ? `Snow until ${fmtHour(to)}` : 'Snow all day';
-    if (another) title += ', more later';
-  }
-  return { title, blocks: blocks(hours).map((b) => ({ time: b[0].time, snow: sum(b, (h) => h.snow), pop: highest(b, (h) => h.pop)?.pop ?? null })),
-    total,
-    ahead: hours.length,
-    /** Snow is forecast but no amount is (NWS gives none): the card shows the chance instead. */
-    noAmount: phases(all).some((p) => p.kind === 'snow') && !((total ?? 0) >= SNOW_MIN_IN),
   };
 }

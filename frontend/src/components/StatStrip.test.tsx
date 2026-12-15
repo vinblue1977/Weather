@@ -3,7 +3,7 @@ import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { describe, expect, it } from 'vitest';
 
-import { humidityOutlook, rainOutlook, snowOutlook, windOutlook } from '../weather/outlook';
+import { humidityOutlook, precipOutlook, windOutlook } from '../weather/outlook';
 import { tiles } from '../weather/summary';
 import type { Current, Hour } from '../weather/types';
 import { StatStrip } from './StatStrip';
@@ -34,7 +34,7 @@ const row = (box: Element, label: string) => {
   return [...(found?.querySelectorAll('span:not(.ol)') ?? [])].map((c) => c.textContent);
 };
 
-/** The strip with one tile tapped: 0 rain, 1 wind, 2 humidity, 3 snow. */
+/** The strip with one tile tapped: 0 precipitation, 1 wind, 2 humidity. */
 const opened = (tile: number, hours: Hour[], reading: Current = current) => {
   const box = document.createElement('div');
   act(() => {
@@ -45,37 +45,37 @@ const opened = (tile: number, hours: Hour[], reading: Current = current) => {
 };
 
 describe('StatStrip', () => {
-  it('opens Rain or Wind below the tiles, one at a time, and closes on a second tap', () => {
+  it('opens Precipitation or Wind below the tiles, one at a time, and closes on a second tap', () => {
     const hours = day();
     const box = document.createElement('div');
     act(() => {
       render(<StatStrip tiles={tiles(current, hours)} hours={hours} current={current} />, box);
     });
-    const [rain, wind] = [...box.querySelectorAll<HTMLButtonElement>('button.stat')];
+    const [precip, wind] = [...box.querySelectorAll<HTMLButtonElement>('button.stat')];
     const region = () => box.querySelector('[role="region"]');
     expect(box.querySelectorAll('button')).toHaveLength(3);
     expect(region()).toBeNull();
 
-    act(() => rain?.click());
-    expect(region()?.getAttribute('aria-label')).toBe('Rain details');
+    act(() => precip?.click());
+    expect(region()?.getAttribute('aria-label')).toBe('Precipitation details');
     expect(region()?.querySelector('a')?.getAttribute('href')).toBe('#/map');
 
     act(() => wind?.click());
     expect(region()?.getAttribute('aria-label')).toBe('Wind details');
-    expect(rain?.getAttribute('aria-expanded')).toBe('false');
+    expect(precip?.getAttribute('aria-expanded')).toBe('false');
     expect(region()?.querySelector('a')?.getAttribute('href')).toBe('#/map?layer=wind');
 
     act(() => wind?.click());
     expect(region()).toBeNull();
   });
 
-  it('opens Humidity without a Map link and Snow with the radar link', () => {
+  it('opens Humidity without a Map link and Precipitation with the radar link, rows for snow too', () => {
     const hours = day((i) => (i === 5 ? { snow: 0.3 } : {}));
     const box = document.createElement('div');
     act(() => {
       render(<StatStrip tiles={tiles(current, hours)} hours={hours} current={current} />, box);
     });
-    const [, , humidity, snow] = [...box.querySelectorAll<HTMLButtonElement>('button.stat')];
+    const [precip, , humidity] = [...box.querySelectorAll<HTMLButtonElement>('button.stat')];
     const region = () => box.querySelector('[role="region"]');
 
     act(() => humidity?.click());
@@ -83,48 +83,57 @@ describe('StatStrip', () => {
     expect(region()?.querySelector('a')).toBeNull();
     expect(row(box, 'Dew pt')).toEqual(Array(8).fill('40°'));
 
-    act(() => snow?.click());
-    expect(region()?.getAttribute('aria-label')).toBe('Snow details');
+    act(() => precip?.click());
+    expect(region()?.getAttribute('aria-label')).toBe('Precipitation details');
     expect(region()?.querySelector('a')?.getAttribute('href')).toBe('#/map');
-    expect(row(box, 'Inches')).toEqual(['–', '0.3', '–', '–', '–', '–', '–', '–']);
+    expect(row(box, 'Snow in')).toEqual(['–', '0.3', '–', '–', '–', '–', '–', '–']);
+    expect(row(box, 'Rain in')).toEqual([]);
     expect(region()?.querySelector('.ototal')?.textContent).toBe('Total, next 24 hours 0.3 in');
   });
 
-  it('closes the Snow card when a refresh drops the snow, and leaves it closed when the snow returns', () => {
-    const snowing = day((i) => (i === 5 ? { snow: 0.3 } : {}));
+  it('always shows the Precipitation tile, three tiles in all', () => {
     const box = document.createElement('div');
-    const show = (hours: Hour[]) =>
-      act(() => {
-        render(<StatStrip tiles={tiles(current, hours)} hours={hours} current={current} />, box);
-      });
-    show(snowing);
-    act(() => box.querySelectorAll<HTMLButtonElement>('button.stat')[3]?.click());
-    expect(box.querySelector('[role="region"]')).not.toBeNull();
+    act(() => {
+      render(<StatStrip tiles={tiles(current, day())} hours={day()} current={current} />, box);
+    });
+    expect(box.querySelectorAll('button.stat')).toHaveLength(3);
+    expect(box.querySelector('button.stat')?.textContent).toContain('Precipitation');
+    expect(box.querySelector('button.stat')?.textContent).toContain('None expected');
+  });
 
-    // No snow at all: no tile.
-    show(day(() => ({ snow: null })));
-    expect(box.querySelectorAll('button')).toHaveLength(3);
-    expect(box.querySelector('[role="region"]')).toBeNull();
+  it('leaves out a rain total NWS did not give, and titles a tiny total like the tile', () => {
+    const hours = day((i) => (i < 3 ? { code: 63, pop: 90, rain: null } : i < 6 ? { code: 73, pop: 70, rain: null, snow: 0.4 } : { rain: null }));
+    expect(opened(0, hours).querySelector('.ototal b')?.textContent).toBe('1.2 in snow');
+    const tiny = opened(0, day((i) => (i === 0 ? { rain: 0.003, pop: 10 } : {})));
+    expect(tiny.querySelector('button.stat')?.textContent).toContain('Rain next 24 h');
+    expect(tiny.querySelector('.otitle')?.textContent).toBe('Only a trace of rain forecast');
+  });
 
-    show(snowing);
-    expect(box.querySelector('[role="region"]')).toBeNull();
+  it('shows rain and snow rows and totals when both fall', () => {
+    const hours = day((i) => (i < 3 ? { code: 63, pop: 90, rain: 0.1 } : i < 6 ? { code: 73, pop: 70, snow: 0.4 } : {}));
+    const box = opened(0, hours);
+    expect(box.querySelector('button.stat')?.textContent).toContain('Rain, then snow');
+    expect(box.querySelector('button.stat')?.textContent).toContain('Snow from 3 AM');
+    expect(box.querySelector('[role="region"] h2')?.textContent).toBe('Rain until 3 AM, then snow from 3 AM');
+    expect(row(box, 'Rain in')[0]).toBe('.30');
+    expect(row(box, 'Snow in')[1]).toBe('1.2');
+    expect(box.querySelector('.ototal')?.textContent).toBe('Total, next 24 hours 0.3 in rain · 1.2 in snow');
   });
 });
 
 describe('snow told by the weather code only (NWS sends no amounts)', () => {
   const nwsSnow = day((i) => (i >= 1 && i <= 2 ? { snow: null, code: 73, pop: 35 } : { snow: null, pop: 5 }));
-  it('shows a Snow tile with the chance, and a card with chances instead of inches', () => {
-    const box = document.createElement('div');
-    act(() => {
-      render(<StatStrip tiles={tiles(current, nwsSnow)} hours={nwsSnow} current={current} />, box);
-    });
-    const snow = box.querySelectorAll<HTMLButtonElement>('button.stat')[3];
-    expect(snow?.textContent).toContain('35%');
-    expect(snow?.textContent).toContain('Snow');
-    act(() => snow?.click());
+  it('shows the chance on the tile and chances, not inches, in the card', () => {
+    const box = opened(0, nwsSnow);
+    const tile = box.querySelector('button.stat');
+    expect(tile?.textContent).toContain('35%');
+    expect(tile?.textContent).toContain('Snow next 24 h');
+    expect(tile?.textContent).toContain('1 AM – 3 AM');
     const card = box.querySelector('[role="region"]');
-    expect(card?.textContent).toContain('Chance of snow');
+    expect(card?.textContent).toContain('No snow amount is forecast.');
     expect(card?.textContent).not.toContain('Total');
+    expect(row(box, 'Snow in')).toEqual([]);
+    expect(row(box, 'Chance')[0]).toBe('35%');
   });
 });
 
@@ -148,7 +157,7 @@ describe('card columns', () => {
     const amounts: Record<number, number> = { 0: 0.1, 1: 0.05, 3: 0.002, 6: 0.01, 9: 1.2 };
     const box = opened(0, day((i) => ({ pop: i, rain: amounts[i] ?? 0 })));
     expect(row(box, 'Chance').slice(0, 3)).toEqual(['2%', '5%', '8%']);
-    expect(row(box, 'Inches')).toEqual(['.15', '<.01', '.01', '1.2', '–', '–', '–', '–']);
+    expect(row(box, 'Rain in')).toEqual(['.15', '<.01', '.01', '1.2', '–', '–', '–', '–']);
     expect(box.querySelector('.ototal')?.textContent).toBe('Total, next 24 hours 1.4 in');
     expect(box.querySelectorAll('.sronly li')[1]?.textContent).toBe('3 AM: chance 5%, rain under 0.01 inches');
   });
@@ -156,15 +165,18 @@ describe('card columns', () => {
   it('totals a tiny amount as under 0.01, and rain with no amount as a trace', () => {
     expect(opened(0, day((i) => (i === 0 ? { rain: 0.003 } : {}))).querySelector('.ototal b')?.textContent).toBe('<0.01 in');
     expect(opened(0, day((i) => (i === 0 ? { code: 61 } : {}))).querySelector('.ototal b')?.textContent).toBe('Trace');
-    expect(opened(0, day()).querySelector('.ototal b')?.textContent).toBe('None');
+    // Nothing wet: no total to write.
+    const dry = opened(0, day());
+    expect(dry.querySelector('.ototal')).toBeNull();
+    expect(dry.querySelector('button.stat .sn')?.textContent).toBe('None expected');
   });
 
   it('copes with a short forecast without amounts, as the NWS backup sends', () => {
     const box = opened(0, day(() => ({ rain: null, pop: null, snow: null })).slice(0, 7));
     expect(row(box, 'Chance')).toEqual(['–', '–', '–']);
-    expect(row(box, 'Inches')).toEqual(['–', '–', '–']);
-    expect(box.querySelector('.ototal')?.textContent).toBe('Total, next 7 hours –');
-    expect(box.querySelector('.sronly li')?.textContent).toBe('Now: chance unknown, rain unknown');
+    expect(row(box, 'Rain in')).toEqual([]);
+    expect(box.querySelector('.ototal')).toBeNull();
+    expect(box.querySelector('.sronly li')?.textContent).toBe('Now: chance unknown');
   });
 
   it('pairs each humidity with the dew point of that same hour', () => {
@@ -193,7 +205,6 @@ describe('card columns', () => {
     const cases: [Partial<Hour>, string][] = [
       [{ rain: 0.003 }, '<0.01 in'],
       [{ code: 61 }, 'Trace'],
-      [{}, 'None'],
       [{ rain: 0.62 }, '0.6 in'],
     ];
     for (const [first, text] of cases) {
@@ -206,8 +217,8 @@ describe('card columns', () => {
   it('calls snow a trace on the tile and the card alike', () => {
     const check = (snow: number, tile: string, title: string) => {
       // Spread thinly, so no single hour is snowy.
-      const box = opened(3, day(() => ({ snow: snow / 24 })));
-      expect(box.querySelectorAll('button.stat .sn')[3]?.textContent).toBe(tile);
+      const box = opened(0, day(() => ({ snow: snow / 24 })));
+      expect(box.querySelector('button.stat .sn')?.textContent).toBe(tile);
       expect(box.querySelector('.otitle')?.textContent).toBe(title);
     };
     check(0.093, 'Trace', 'Only a trace of snow forecast');
@@ -222,17 +233,15 @@ describe('card columns', () => {
   });
 
   it('sums snow, and keeps a total too small for any hour readable', () => {
-    const light = opened(3, day(() => ({ snow: 0.007 })));
+    const light = opened(0, day(() => ({ snow: 0.007 })));
     expect(light.querySelector('.otitle')?.textContent).toBe('Light snow expected');
-    expect(light.querySelectorAll('button.stat')[3]?.textContent).toContain('Light');
-    expect(row(light, 'Inches')).toEqual(Array(8).fill('.02'));
-    // A little snow stays a little bar: half an inch fills one.
-    expect(light.querySelector<HTMLElement>('.f-snow')?.style.height).toBe('4.2%');
+    expect(light.querySelector('button.stat')?.textContent).toContain('Light');
+    expect(row(light, 'Snow in')).toEqual(Array(8).fill('.02'));
 
-    const trace = opened(3, day(() => ({ snow: 0.002 })));
+    const trace = opened(0, day(() => ({ snow: 0.002 })));
     expect(trace.querySelector('.otitle')?.textContent).toBe('Only a trace of snow forecast');
-    expect(trace.querySelectorAll('button.stat')[3]?.textContent).toContain('Trace');
-    expect(row(trace, 'Inches')).toEqual(Array(8).fill('<.01'));
+    expect(trace.querySelector('button.stat')?.textContent).toContain('Trace');
+    expect(row(trace, 'Snow in')).toEqual(Array(8).fill('<.01'));
   });
 });
 
@@ -285,42 +294,37 @@ describe('humidityOutlook', () => {
   });
 });
 
-describe('snowOutlook', () => {
-  it('says when later snow starts and stops', () => {
-    expect(snowOutlook(day((i) => (i >= 5 && i < 9 ? { snow: 0.2 } : {}))).title).toBe('Snow from 5 AM until 9 AM');
+describe('precipOutlook', () => {
+  it('says when the current precipitation ends, or when later precipitation starts', () => {
+    expect(precipOutlook(day((i) => (i < 3 ? { pop: 90, rain: 0.05 } : {}))).title).toBe('Rain until 3 AM');
+    expect(precipOutlook(day((i) => (i === 5 ? { pop: 60, rain: 0.1 } : {}))).title).toBe('Rain from 5 AM');
+    expect(precipOutlook(day((i) => (i >= 5 && i < 9 ? { snow: 0.2 } : {}))).title).toBe('Snow from 5 AM');
+    expect(precipOutlook(day((i) => (i < 2 ? { snow: 0.2 } : {}))).title).toBe('Snow until 2 AM');
   });
 
-  it('says when current snow ends, and that more follows', () => {
-    expect(snowOutlook(day((i) => (i < 2 || i === 10 ? { snow: 0.2 } : {}))).title).toBe('Snow until 2 AM, more later');
+  it('names rain then snow, in the order they fall', () => {
+    const o = precipOutlook(day((i) => (i < 3 ? { code: 63, pop: 90, rain: 0.1 } : i < 6 ? { code: 73, pop: 70, snow: 0.2 } : {})));
+    expect(o.title).toBe('Rain until 3 AM, then snow from 3 AM');
+    expect(o.blocks.map((b) => b.kind).slice(0, 3)).toEqual(['rain', 'snow', 'rain']);
   });
 
-  it('gives no end time to snow that lasts past the 24 hours shown', () => {
-    const long = (from: number) => snowOutlook(Array.from({ length: 48 }, (_, i) => hour(i % 24, i >= from ? { snow: 0.1 } : {})));
-    expect(long(0).title).toBe('Snow all day');
-    expect(long(0).total).toBe(2.4);
-    expect(long(20).title).toBe('Snow from 8 PM');
-  });
-});
-
-describe('rainOutlook', () => {
-  it('says when the current rain ends, or when later rain starts', () => {
-    expect(rainOutlook(day((i) => (i < 3 ? { pop: 90, rain: 0.05 } : {}))).title).toBe('Rain until 3 AM');
-    expect(rainOutlook(day((i) => (i === 5 ? { pop: 60, rain: 0.1 } : {}))).title).toBe('Rain from 5 AM');
+  it('gives no end time to precipitation that lasts past the 24 hours shown', () => {
+    const rain = Array.from({ length: 48 }, (_, i) => hour(i % 24, { pop: 90, rain: 0.1 }));
+    expect(precipOutlook(rain).title).toBe('Rain all day');
+    const snow = Array.from({ length: 48 }, (_, i) => hour(i % 24, { snow: 0.1 }));
+    expect(precipOutlook(snow).title).toBe('Snow all day');
+    expect(precipOutlook(snow).snowTotal).toBe(2.4);
   });
 
-  it('names the snow when only snow is coming', () => {
-    expect(rainOutlook(day((i) => (i === 4 ? { pop: 80, snow: 0.3 } : {}))).title).toBe('Snow from 4 AM');
+  it('does not call a chance of precipitation dry, and does not call unknown data dry', () => {
+    expect(precipOutlook(day(() => ({ pop: 40 }))).title).toBe('Precipitation possible, up to 40% chance');
+    expect(precipOutlook(day()).title).toBe('No rain or snow expected');
+    expect(precipOutlook(day(() => ({ pop: null, rain: null }))).title).toBe('No precipitation forecast to show');
   });
 
-  it('gives no end time to rain that lasts past the 24 hours shown', () => {
-    const hours = Array.from({ length: 48 }, (_, i) => hour(i % 24, { pop: 90, rain: 0.1 }));
-    expect(rainOutlook(hours).title).toBe('Rain all day');
-  });
-
-  it('does not call a chance of rain dry, and does not call unknown data dry', () => {
-    expect(rainOutlook(day(() => ({ pop: 40 }))).title).toBe('Rain possible, up to 40% chance');
-    expect(rainOutlook(day()).title).toBe('No rain expected');
-    expect(rainOutlook(day(() => ({ pop: null, rain: null }))).title).toBe('No rain forecast to show');
+  it('colours the bars of a dry stretch by what the day brings', () => {
+    expect(precipOutlook(day((i) => (i === 4 ? { code: 73, pop: 40 } : { pop: 10 }))).blocks.every((b) => b.kind === 'snow')).toBe(true);
+    expect(precipOutlook(day()).blocks.every((b) => b.kind === 'rain')).toBe(true);
   });
 });
 
