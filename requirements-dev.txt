@@ -40,9 +40,9 @@ boolean-py==5.0 \
     --hash=sha256:60cbc4bad079753721d32649545505362c754e121570ada4658b852a3a318d95 \
     --hash=sha256:ef28a70bd43115208441b53a045d1549e2f0ec6e3d08a9d142cbc41c1938e8d9
     # via license-expression
-boto3==1.44.16 \
-    --hash=sha256:2cb7e76959733cdf5cc00feaf8de11c97d53e70a33bfdcb10f10ab46d9fa0a7b \
-    --hash=sha256:dcc1302ec6bc70d7f9dd48be522e7bce1be998d1257720d1f7e8ca97d6bdea73
+boto3==1.44.20 \
+    --hash=sha256:265f2d884f19486b4f809183a9d8a495b4f0559b4274bbc05b34466acea50274 \
+    --hash=sha256:9260343800506e8b75026cc2f247f1197bbb47784733eb95f08d1a9bd640c0c2
     # via
     #   -r requirements-dev.in
     #   moto
@@ -762,9 +762,9 @@ mdurl==0.1.2 \
     --hash=sha256:84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8 \
     --hash=sha256:bb413d29f5eea38f31dd4754dd7377d4465116fb207585f97bf925588687c1ba
     # via markdown-it-py
-moto==5.2.6 \
-    --hash=sha256:1f0b99bceaead4543b743a961df0353d6fbc584fab658f9f84ef17df6ae6f24a \
-    --hash=sha256:247351594cfa4917ec74834a0be62915804d568ad3b667988194668ad39c44a7
+moto==5.2.7 \
+    --hash=sha256:188e1a02cbc28a3d9ac51a41e924f911316e69c2a651cb7fd30791268d289cb9 \
+    --hash=sha256:f8bb0cb3812a5416cd40bd9587acf76ec6151ad40112900d21cae8a42d39bb69
     # via -r requirements-dev.in
 msgpack==1.2.4 \
     --hash=sha256:0221748c30ace75fde0dec8c470abe65fb5374cd4f37adb9db6aca7a3c362c0a \
