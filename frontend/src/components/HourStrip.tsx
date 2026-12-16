@@ -1,11 +1,12 @@
+import { Fragment } from 'preact';
 import { useState } from 'preact/hooks';
 
 import { describeCode } from '../weather/codes';
-import { compass, fmtAmount, fmtHour, isDaylight } from '../weather/summary';
+import { compass, fmtAmount, fmtHour, isDaylight, weekday } from '../weather/summary';
 import type { Day, Hour } from '../weather/types';
 import { Stat } from './Stat';
 
-const SHOWN = 12;
+const SHOWN = 24;
 
 function whole(v: number | null, unit: string): string {
   return v === null ? '–' : `${Math.round(v)}${unit}`;
@@ -47,17 +48,22 @@ export function HourStrip({ hours, days = [], hasFeels = true }: { hours: Hour[]
         {shown.map((h, i) => {
           const pop = h.pop === null ? null : Math.round(h.pop);
           const on = h.time === openTime;
+          // Where the strip crosses midnight, a divider names the new day.
+          const newDay = i > 0 && h.time.slice(0, 10) !== shown[i - 1]?.time.slice(0, 10);
           return (
-            <li key={h.time}>
-              <button type="button" class={on ? 'hr on' : 'hr'} aria-expanded={on} aria-controls={on ? 'hour-details' : undefined} onClick={() => setOpenTime(on ? null : h.time)}>
-                <span class="ht">{i === 0 ? 'Now' : fmtHour(h.time)}</span>
-                <b>{Math.round(h.temp)}°</b>
-                <span class="hbar" aria-hidden="true">
-                  <i style={{ height: `${pop ?? 0}%` }} />
-                </span>
-                <span class="hp">{pop === null ? '' : `${pop}%`}</span>
-              </button>
-            </li>
+            <Fragment key={h.time}>
+              {newDay ? <li class="hday">{weekday(h.time.slice(0, 10))}</li> : null}
+              <li>
+                <button type="button" class={on ? 'hr on' : 'hr'} aria-expanded={on} aria-controls={on ? 'hour-details' : undefined} onClick={() => setOpenTime(on ? null : h.time)}>
+                  <span class="ht">{i === 0 ? 'Now' : fmtHour(h.time)}</span>
+                  <b>{Math.round(h.temp)}°</b>
+                  <span class="hbar" aria-hidden="true">
+                    <i style={{ height: `${pop ?? 0}%` }} />
+                  </span>
+                  <span class="hp">{pop === null ? '' : `${pop}%`}</span>
+                </button>
+              </li>
+            </Fragment>
           );
         })}
       </ul>
