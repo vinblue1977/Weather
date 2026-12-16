@@ -30,10 +30,18 @@ function mount(hours: Hour[]): HTMLElement {
 }
 
 describe('HourStrip', () => {
-  it('labels the first hour Now, rounds temperatures and shows at most 12 hours', () => {
-    const box = mount(Array.from({ length: 20 }, (_, i) => hour(i, 50)));
+  it('names the new day where the strip crosses midnight, and nowhere else', () => {
+    const across = Array.from({ length: 30 }, (_, i) => ({ ...hour(i % 24, 50), time: `${i < 24 ? '2026-11-30' : '2026-12-01'}T${String(i % 24).padStart(2, '0')}:00` }));
+    const days = mount(across.slice(14)).querySelectorAll('.hday');
+    expect(days).toHaveLength(1);
+    expect(days[0]?.textContent).toBe('Tue');
+    expect(mount(across.slice(0, 20)).querySelectorAll('.hday')).toHaveLength(0);
+  });
+
+  it('labels the first hour Now, rounds temperatures and shows at most 24 hours', () => {
+    const box = mount(Array.from({ length: 30 }, (_, i) => hour(i % 24, 50)));
     const rows = box.querySelectorAll('.hr');
-    expect(rows).toHaveLength(12);
+    expect(rows).toHaveLength(24);
     expect(rows[0]?.querySelector('.ht')?.textContent).toBe('Now');
     expect(rows[1]?.querySelector('.ht')?.textContent).toBe('1 AM');
     expect(rows[0]?.querySelector('b')?.textContent).toBe('50°');

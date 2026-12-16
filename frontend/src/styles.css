@@ -295,6 +295,7 @@ button.stat > span { display: block; }
 .olink { display: flex; align-items: flex-end; min-height: 44px; color: var(--blue); text-decoration: none; }
 .hours { display: flex; gap: 6px; overflow-x: auto; list-style: none; padding: 0 0 4px; margin: 0; }
 .hr { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: none; min-width: 3.25rem; padding: 8px 4px; border-radius: 16px; font-size: 1.0625rem; }
+.hday { flex: none; display: flex; align-items: center; margin-left: 2px; padding: 0 8px 0 6px; border-left: 1px solid var(--line); color: var(--mute); font-size: .9375rem; font-weight: 600; }
 .hr.on { background: var(--active); }
 .hr.on .ht { color: var(--ink); }
 .hr.on .hp { color: #d6e4ff; }
