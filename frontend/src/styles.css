@@ -147,6 +147,15 @@ svg text { font-family: inherit; }
 @media (prefers-reduced-motion: reduce) { .chev { transition: none; } }
 .dp { background: var(--well); border-radius: 16px; padding: 12px 14px; margin: 0 0 12px; }
 .dh { font-size: var(--fs-fc-row); font-weight: 500; margin-bottom: 6px; }
+.pc { margin-top: 10px; }
+.ps { font-size: 1.0714rem; color: var(--mute); margin: 0 0 2px; }
+.pw { position: relative; margin: 0 -14px; }
+.pscroll { overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; padding: 0 14px; scrollbar-width: none; }
+.pscroll::-webkit-scrollbar { display: none; }
+.pscroll:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; border-radius: 8px; }
+.pscroll svg { display: block; max-width: none; }
+.pfade { position: absolute; right: 0; top: 0; bottom: 0; width: 28px; pointer-events: none; background: linear-gradient(90deg, transparent, var(--well)); }
+.phint { font-size: 0.9286rem; color: var(--mute); text-align: right; margin: 2px 0 0; }
 .sts { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.4286rem, 1fr)); gap: 12px 10px; margin-top: 10px; }
 .sl { font-size: 1.0714rem; color: var(--mute); }
 .sv { font-size: var(--fs-fc-row); font-weight: 500; }

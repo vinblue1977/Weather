@@ -343,3 +343,55 @@ export function tiles(current: Current, hours: Hour[]): Tiles {
 export function tempRange(days: Day[]): { min: number; max: number } {
   return { min: Math.min(...days.map((d) => d.lo)), max: Math.max(...days.map((d) => d.hi)) };
 }
+
+/** Inches that fell (or will fall) in an hour: snow when there is any, else rain; 0 when unknown. */
+export function hourAmount(h: Hour): number {
+  return (h.snow ?? 0) >= 0.01 ? (h.snow ?? 0) : (h.rain ?? 0);
+}
+
+/** Chance (%) from which a day with nothing measured still gets an hourly chart. */
+const CHANCE_MIN = 20;
+
+/** "12 AM" for the hour that starts when `hour` (0-23) ends. */
+function fmtHourEnd(hour: number): string {
+  const end = (hour + 1) % 24;
+  const h12 = end % 12 === 0 ? 12 : end % 12;
+  return `${h12} ${end < 12 ? 'AM' : 'PM'}`;
+}
+
+/** What the day's hourly chart draws: measured precipitation, chance only, or nothing. */
+export function precipMode(hours: Hour[]): 'amount' | 'chance' | null {
+  if (hours.some((h) => hourWet(h) !== null)) return 'amount';
+  return hours.some((h) => (h.pop ?? 0) >= CHANCE_MIN) ? 'chance' : null;
+}
+
+/** Index to scroll the chart to: one hour before the first wet (or likely) hour, else the start of the day. */
+export function precipStart(hours: Hour[]): number {
+  const mode = precipMode(hours);
+  const first = hours.findIndex((h) => (mode === 'amount' ? hourWet(h) !== null : (h.pop ?? 0) >= CHANCE_MIN));
+  return Math.max(0, first - 1);
+}
+
+/** The line above the hourly chart: "Snow 2 AM – 11 AM · 3.1 in total", or the peak chance when nothing is measured. */
+export function precipSummary(hours: Hour[]): string | null {
+  const mode = precipMode(hours);
+  if (mode === null) return null;
+  if (mode === 'chance') {
+    const peak = hours.reduce<Hour | null>((best, h) => (best === null || (h.pop ?? 0) > (best.pop ?? 0) ? h : best), null);
+    return peak ? `Up to ${Math.round(peak.pop ?? 0)}% chance around ${fmtHour(peak.time)}` : null;
+  }
+  const wet = hours.map((h) => ({ h, kind: hourWet(h) })).filter((w) => w.kind !== null);
+  const first = wet[0];
+  const last = wet[wet.length - 1];
+  if (!first || !last) return null;
+  const kinds = (['snow', 'rain'] as const).filter((k) => wet.some((w) => w.kind === k));
+  const name = kinds.length === 2 ? 'Snow and rain' : kinds[0] === 'snow' ? 'Snow' : 'Rain';
+  const totals = kinds
+    .map((k) => {
+      const sum = wet.filter((w) => w.kind === k).reduce((t, w) => t + hourAmount(w.h), 0);
+      return sum >= 0.005 ? `${fmtAmount(sum)}${kinds.length === 2 ? ` ${k}` : ''}` : null;
+    })
+    .filter((t): t is string => t !== null);
+  const lastHour = Number(/T(\d{2})/.exec(last.h.time)?.[1] ?? 0);
+  return `${name} ${fmtHour(first.h.time)} – ${fmtHourEnd(lastHour)}${totals.length > 0 ? ` · ${totals.join(', ')} total` : ''}`;
+}

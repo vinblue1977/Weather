@@ -1,6 +1,7 @@
 import { describeCode } from '../weather/codes';
-import { compass, dayHours, dayWind, fmtAmount, fmtClock, peakWindDir, weekday } from '../weather/summary';
+import { compass, dayHours, dayWind, fmtAmount, fmtClock, peakWindDir, precipMode, weekday } from '../weather/summary';
 import type { Day, Hour } from '../weather/types';
+import { PrecipChart } from './PrecipChart';
 import { Stat } from './Stat';
 import { TempChart } from './TempChart';
 
@@ -42,6 +43,7 @@ export function ForecastDay({ day, index, allHours, min, span, open, onToggle }:
         <div class="dp" id={panelId} role="region" aria-label={`${name} details`}>
           <div class="dh"><span aria-hidden="true">{cond.emoji}</span> {cond.label}</div>
           {hours.length >= 2 ? <TempChart hours={hours} metric="temp" startLabel={null} /> : null}
+          {precipMode(hours) !== null ? <PrecipChart hours={hours} /> : null}
           <div class="sts">
             <Stat label="High / Low" value={`${Math.round(day.hi)}° / ${Math.round(day.lo)}°`} />
             <Stat label="Precip chance" value={popLabel(day.pop)} />
