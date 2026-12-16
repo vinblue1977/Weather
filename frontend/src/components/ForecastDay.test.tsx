@@ -55,6 +55,17 @@ describe('ForecastDay', () => {
     expect(stat).toContain('0%');
   });
 
+  it('adds the hourly chart between the temperature chart and the stats only when the day is wet', () => {
+    const panelTypes = (hs: Hour[], d: Day) => {
+      const panel = kids(ForecastDay({ day: d, index: 1, allHours: hs, min: 20, span: 40, open: true, onToggle: () => {} }) as Node)[1] as Node;
+      return kids(panel).map((c) => (typeof c.type === 'string' ? (c.props.class as string) : (c.type as { name: string }).name));
+    };
+    const withHour = (i: number, over: Partial<Hour>) => hours.map((h, n) => (n === i ? { ...h, ...over } : h));
+    expect(panelTypes(hours, day)).toEqual(['dh', 'TempChart', 'sts']);
+    expect(panelTypes(withHour(8, { snow: 0.4, pop: 70, code: 73 }), { ...day, snow: 0.4 })).toEqual(['dh', 'TempChart', 'PrecipChart', 'sts']);
+    expect(panelTypes(withHour(8, { rain: 0.2, pop: 70, code: 63 }), day)).toEqual(['dh', 'TempChart', 'PrecipChart', 'sts']);
+  });
+
   it('has no block elements inside the button', () => {
     const btn = kids(render(false))[0] as Node;
     expect(kids(btn).map((c) => c.type)).not.toContain('div');
