@@ -1,7 +1,7 @@
 import type { City } from './cities';
 
-export type MinSeverity = 'Moderate' | 'Severe' | 'Extreme';
-export const MIN_SEVERITIES: readonly MinSeverity[] = ['Moderate', 'Severe', 'Extreme'];
+export type MinSeverity = 'Minor' | 'Moderate' | 'Severe' | 'Extreme';
+export const MIN_SEVERITIES: readonly MinSeverity[] = ['Minor', 'Moderate', 'Severe', 'Extreme'];
 
 export interface Settings {
   minSeverity: MinSeverity;

@@ -24,7 +24,7 @@ Build an iPhone-first weather PWA (US only): multi-day forecast, wind/rain/snow,
 - **Severe-weather notifications:**
   - EventBridge rule every 1 minute -> poller Lambda queries NWS `alerts/active?point=lat,lon` once per unique saved city (deduped across users).
   - DynamoDB `ALERT#<id>` items record what was sent. Push on: new alert, upgrade in severity/urgency, update/extension, and cancellation ("all clear"). Same alert id => same notification `tag` so the phone replaces rather than stacks.
-  - Min-severity setting (default Severe+Extreme; Moderate optional). Immediate/Extreme pushes use high urgency and long TTL; expired subscriptions are removed via `Gone`.
+  - Min-severity setting (default Severe+Extreme; Minor and Moderate optional). Immediate/Extreme pushes use high urgency and long TTL; expired subscriptions are removed via `Gone`.
   - Poller failures raise a CloudWatch alarm -> SNS email (reuse `ALERT_EMAIL`), since a silent poller means missed warnings. NWS requires a descriptive User-Agent.
 
 ## No login: device identity and abuse protection

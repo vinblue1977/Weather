@@ -191,7 +191,7 @@ export function Alerts() {
           </div>
           <button type="button" class="mini pill-btn" disabled={!online || deleting} onClick={() => void s.sendTest()}>Send</button>
         </div>
-        <p class="note">Only severe weather: warnings, upgrades, updates and all-clear messages.</p>
+        <p class="note">Official National Weather Service alerts at or above this level: new alerts, upgrades, updates and all-clear messages.</p>
       </Collapsible>
       {canDeleteData() ? <DataCard t={t} online={online} deleting={deleting} /> : null}
 

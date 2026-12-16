@@ -229,6 +229,8 @@ def test_alert_with_nobody_notified_leaves_no_record(table, pushes):
         (None, "Severe", True),
         ("Moderate", "Moderate", True),
         ("Moderate", "Minor", False),
+        ("Minor", "Minor", True),  # e.g. a Dense Fog Advisory
+        ("Minor", "Unknown", False),
         ("Severe", "Unknown", False),
         ("Extreme", "Severe", False),
         ("Extreme", "Extreme", True),

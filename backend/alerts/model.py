@@ -27,7 +27,7 @@ MAX_DEVICES = 500
 # NWS severity and urgency, as ranks. Anything NWS leaves "Unknown" ranks lowest.
 SEVERITY_RANK = {"Unknown": 0, "Minor": 1, "Moderate": 2, "Severe": 3, "Extreme": 4}
 URGENCY_RANK = {"Unknown": 0, "Past": 0, "Future": 1, "Expected": 2, "Immediate": 3}
-MIN_SEVERITIES = ("Moderate", "Severe", "Extreme")  # what a device may choose as its threshold
+MIN_SEVERITIES = ("Minor", "Moderate", "Severe", "Extreme")  # what a device may choose as its threshold
 DEFAULT_MIN_SEVERITY = "Severe"
 
 

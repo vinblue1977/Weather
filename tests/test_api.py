@@ -320,6 +320,7 @@ def test_base64_bodies_are_decoded_and_checked(device):
 
 
 def test_settings_roundtrip(device):
+    assert call("PUT", "/settings", {"minSeverity": "Minor"}, device)[0] == 200
     assert call("PUT", "/settings", {"minSeverity": "Moderate", "allClear": False}, device) == (
         200,
         {"minSeverity": "Moderate", "allClear": False, "notifications": False},
@@ -336,7 +337,7 @@ def test_settings_roundtrip(device):
     "body",
     [
         {},
-        {"minSeverity": "Minor"},
+        {"minSeverity": "Unknown"},
         {"minSeverity": "severe"},
         {"minSeverity": 3},
         {"minSeverity": None},

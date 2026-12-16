@@ -4,6 +4,7 @@ import { ApiError, type MinSeverity, type Settings as ServerSettings } from './a
 import { explain, getApi } from './runtime';
 
 export const LEVELS: readonly { id: MinSeverity; text: string }[] = [
+  { id: 'Minor', text: 'Minor+' },
   { id: 'Moderate', text: 'Moderate+' },
   { id: 'Severe', text: 'Severe+' },
   { id: 'Extreme', text: 'Extreme' },
