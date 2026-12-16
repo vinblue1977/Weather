@@ -250,6 +250,15 @@ describe('Alerts', () => {
       await flush();
       expect(api.putSettings).toHaveBeenCalledWith({ minSeverity: 'Extreme' });
 
+      const levels = [...box.querySelectorAll('[role="radiogroup"] button')].map((b) => b.textContent);
+      expect(levels).toEqual(['Minor+', 'Moderate+', 'Severe+', 'Extreme']);
+      const minorBtn = [...box.querySelectorAll('[role="radiogroup"] button')].find((b) => b.textContent === 'Minor+') as HTMLButtonElement | undefined;
+      act(() => {
+        minorBtn?.click();
+      });
+      await flush();
+      expect(api.putSettings).toHaveBeenCalledWith({ minSeverity: 'Minor' });
+
       const allClear = box.querySelector('button[role="switch"][aria-label="All-clear messages"]') as HTMLButtonElement | null;
       act(() => {
         allClear?.click();

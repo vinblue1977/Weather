@@ -247,7 +247,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--blue); outline-
 .sw.on::after { left: 23px; background: #fff; }
 .sw:disabled { opacity: .5; }
 .seg { display: flex; background: var(--well); border-radius: 99px; padding: 4px; margin: 6px 0 4px; }
-.seg button { flex: 1; text-align: center; padding: 11px 0; border-radius: 99px; font-size: 0.9688rem; color: var(--mute); }
+.seg button { flex: 1; text-align: center; padding: 11px 0; border-radius: 99px; font-size: 0.9062rem; white-space: nowrap; color: var(--mute); }
 .seg button.on { background: var(--active); color: #d6e4ff; font-weight: 500; }
 .seg button:disabled { opacity: .6; }
 @media (prefers-reduced-motion: reduce) { .sw::after { transition: none; } }

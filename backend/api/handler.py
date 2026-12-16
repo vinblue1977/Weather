@@ -7,7 +7,7 @@ ever reach its own data. No or malformed ID: 400. A well-formed ID nobody regist
   PUT    /device              register (idempotent); 201 when new, 200 when it already existed
   DELETE /device              delete all data held for this device: settings, subscription, cities, alert records
   GET    /settings            {minSeverity, allClear, notifications}
-  PUT    /settings            {minSeverity?: Moderate|Severe|Extreme, allClear?: bool}
+  PUT    /settings            {minSeverity?: Minor|Moderate|Severe|Extreme, allClear?: bool}
   PUT    /subscription        a PushSubscription JSON: {endpoint, keys: {p256dh, auth}}
   DELETE /subscription        turn push off for this device
   POST   /test                send a test notification now (at most once a minute)
@@ -345,7 +345,7 @@ def put_settings(pk: str, profile: dict[str, Any], event: dict[str, Any], now: i
     sets: dict[str, Any] = {}
     if "minSeverity" in body:
         if body["minSeverity"] not in MIN_SEVERITIES:
-            raise HttpError(400, "minSeverity must be Moderate, Severe or Extreme")
+            raise HttpError(400, "minSeverity must be Minor, Moderate, Severe or Extreme")
         sets["minSeverity"] = body["minSeverity"]
     if "allClear" in body:
         sets["allClear"] = _flag(body, "allClear")
